@@ -37,7 +37,6 @@ Flutter で構築されたクロスプラットフォーム対応の PDF トリ�
 - [x] Android
 - [x] iOS
 - [x] Linux（実験的）
-- [ ] OHOS（対応中）
 
 # スクリーンショット
 

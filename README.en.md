@@ -37,7 +37,6 @@ The system can automatically analyze page structure based on page content (text/
 - [x] Android
 - [x] iOS
 - [x] Linux (experimental)
-- [ ] OHOS (in progress)
 
 # Screenshots
 

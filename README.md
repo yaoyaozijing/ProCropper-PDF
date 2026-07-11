@@ -44,7 +44,6 @@
 - [x] Android
 - [x] iOS
 - [x] Linux（实验性）
-- [ ] OHOS（适配中）
 
 # 截图
 
