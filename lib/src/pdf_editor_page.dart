@@ -16,7 +16,6 @@ import 'models/page_cluster.dart';
 import 'pdf_crop_preview_page.dart';
 import 'services/app_settings_service.dart';
 import 'state/pdf_editor_controller.dart';
-import 'services/windowing_service.dart';
 import 'widgets/crop_editor.dart';
 import 'widgets/status_corner_card.dart';
 import 'widgets/windows_window_controls.dart';
@@ -24,12 +23,10 @@ import 'widgets/windows_window_controls.dart';
 class PdfEditorPage extends StatefulWidget {
   const PdfEditorPage({
     required this.controller,
-    this.disablePanelTransparency = false,
     super.key,
   });
 
   final PdfEditorController controller;
-  final bool disablePanelTransparency;
 
   @override
   State<PdfEditorPage> createState() => _PdfEditorPageState();
@@ -93,15 +90,14 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
     final project = _controller.project;
     final cluster = _controller.selectedCluster;
     final isCompact = MediaQuery.sizeOf(context).width < 700;
-    final isWindowedEditor = isWindowedEditorContext(context);
 
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leadingWidth: isWindowedEditor ? 48 : 108,
+        leadingWidth: 108,
         leading: Row(
           children: [
-            if (!isWindowedEditor) const BackButton(),
+            const BackButton(),
             IconButton(
               tooltip: isCompact
                   ? l10n.clusterPanelOpen
@@ -134,7 +130,6 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
           if (!isCompact) const SizedBox(width: 8),
           _buildExportSplitButton(isCompact),
           const WindowsWindowControls(),
-          const SizedBox(width: 8),
         ],
       ),
       body: Stack(
@@ -185,8 +180,21 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
     );
   }
 
+  /// Precise per-page mode loads previews on demand; request one after the
+  /// current frame so loading never happens during build.
+  void _schedulePreviewLoad(int index) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _controller.ensurePreviewLoaded(index);
+      }
+    });
+  }
+
   Widget _buildEditor(PageCluster cluster, {required bool isCompact}) {
     final theme = Theme.of(context);
+    if (cluster.previewImageBytes.isEmpty) {
+      _schedulePreviewLoad(_controller.selectedClusterIndex);
+    }
     final colorScheme = theme.colorScheme;
     final showClusterPanel = !isCompact && _showClusterPanel;
     final showToolPanel = !isCompact && _showToolPanel;
@@ -364,12 +372,14 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
             itemCount: _controller.clusters.length,
             itemBuilder: (context, index) {
               final item = _controller.clusters[index];
+              if (item.previewImageBytes.isEmpty) {
+                _schedulePreviewLoad(index);
+              }
               return _ClusterTile(
                 cluster: item,
                 pageLabel: _formatPageRanges(item.pages),
                 selected: index == _controller.selectedClusterIndex,
                 multiSelected: _selectedClusterIndices.contains(index),
-                disableTransparency: widget.disablePanelTransparency,
                 onTap: () {
                   _controller.selectCluster(index);
                   onClusterSelected?.call();
@@ -389,19 +399,14 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
     final project = _controller.project!;
     final excludedPages = _controller.settings.excludedPages.toList()..sort();
     final edgeFilterText = _formatEdgeFilterSummary(_controller.settings.edgeFilter);
-    final summaryText = excludedPages.isEmpty
-        ? l10n.summaryText(
-            pageCount: project.pageCount,
-            clusterCount: project.clusters.length,
-            excludedText: l10n.noExcludedPages,
-            filterText: edgeFilterText,
-          )
-        : l10n.summaryText(
-            pageCount: project.pageCount,
-            clusterCount: project.clusters.length,
-            excludedText: l10n.excludedPagesLabel(_formatPageRanges(excludedPages)),
-            filterText: edgeFilterText,
-          );
+    final summaryText = l10n.summaryText(
+      project.pageCount,
+      project.clusters.length,
+      excludedPages.isEmpty
+          ? l10n.noExcludedPages
+          : l10n.excludedPagesLabel(_formatPageRanges(excludedPages)),
+      edgeFilterText,
+    );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -711,9 +716,7 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
   Widget _buildFloatingPanel({required Widget child}) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final panelColor = widget.disablePanelTransparency
-        ? colorScheme.surfaceContainerLow
-        : Color.alphaBlend(
+    final panelColor = Color.alphaBlend(
             colorScheme.surface.withValues(alpha: 0.78),
             colorScheme.surfaceContainerLow.withValues(alpha: 0.72),
           );
@@ -1040,6 +1043,7 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
   Future<void> _showRegroupDialog() async {
     final currentSettings = _controller.settings;
     final oddEven = ValueNotifier<bool>(currentSettings.separateOddEven);
+    final perPage = ValueNotifier<bool>(currentSettings.perPage);
     final smartGroupingLevel = ValueNotifier<SmartGroupingLevel>(
       currentSettings.smartGroupingLevel,
     );
@@ -1092,6 +1096,19 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  ValueListenableBuilder<bool>(
+                    valueListenable: perPage,
+                    builder: (context, value, child) {
+                      return SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l10n.perPageModeLabel),
+                        subtitle: Text(l10n.perPageModeDescription),
+                        value: value,
+                        onChanged: (next) => perPage.value = next,
+                      );
+                    },
+                  ),
+                  const Divider(height: 20),
                   ValueListenableBuilder<bool>(
                     valueListenable: oddEven,
                     builder: (context, value, child) {
@@ -1255,6 +1272,7 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
           separateOddEven: oddEven.value,
           excludedPages: _parsePageSelection(excludedText.text),
           smartGroupingLevel: smartGroupingLevel.value,
+          perPage: perPage.value,
           edgeFilter: EdgeFilterSettings(
             left: _parsePercentValue(leftFilterController.text),
             top: _parsePercentValue(topFilterController.text),
@@ -1436,16 +1454,19 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(l10n.pixelLeft(left)),
+                Text(l10n.pixelLeft(left.toStringAsFixed(1))),
                 const SizedBox(height: 8),
-                Text(l10n.pixelTop(top)),
+                Text(l10n.pixelTop(top.toStringAsFixed(1))),
                 const SizedBox(height: 8),
-                Text(l10n.pixelRight(right)),
+                Text(l10n.pixelRight(right.toStringAsFixed(1))),
                 const SizedBox(height: 8),
-                Text(l10n.pixelBottom(bottom)),
+                Text(l10n.pixelBottom(bottom.toStringAsFixed(1))),
                 const SizedBox(height: 12),
                 Text(
-                  l10n.pixelSize(width, height),
+                  l10n.pixelSize(
+                    width.toStringAsFixed(1),
+                    height.toStringAsFixed(1),
+                  ),
                   style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: 18),
@@ -1611,7 +1632,7 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
   }
 
   String _smartGroupingLevelLabel(SmartGroupingLevel level) {
-    final l10n = AppLocalizations.current;
+    final l10n = L10n.current;
     switch (level) {
       case SmartGroupingLevel.basic:
         return l10n.groupingLevelBasic;
@@ -1631,17 +1652,17 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
   double _parsePercentValue(String text) {
     final value = double.tryParse(text.trim());
     if (value == null) {
-      throw FormatException(AppLocalizations.current.invalidPercentFormat(text));
+      throw FormatException(L10n.current.invalidPercentFormat(text));
     }
     return (value / 100).clamp(0.0, 45.0 / 100).toDouble();
   }
 
   String _formatEdgeFilterSummary(EdgeFilterSettings settings) {
-    return AppLocalizations.current.edgeFilterSummary(
-      left: _formatPercentValue(settings.left),
-      top: _formatPercentValue(settings.top),
-      right: _formatPercentValue(settings.right),
-      bottom: _formatPercentValue(settings.bottom),
+    return L10n.current.edgeFilterSummary(
+      _formatPercentValue(settings.left),
+      _formatPercentValue(settings.top),
+      _formatPercentValue(settings.right),
+      _formatPercentValue(settings.bottom),
     );
   }
 
@@ -1650,10 +1671,10 @@ class _PdfEditorPageState extends State<PdfEditorPage> {
     if (_groupingSettings.useOriginalFileNameForExport) {
       return fileName;
     }
-    if (fileName.toLowerCase().endsWith('.pdf')) {
-      return AppLocalizations.current.croppedFileName(fileName);
-    }
-    return AppLocalizations.current.croppedFileNameFallback(fileName);
+    final baseName = fileName.toLowerCase().endsWith('.pdf')
+        ? fileName.substring(0, fileName.length - 4)
+        : fileName;
+    return L10n.current.croppedFileName(baseName);
   }
 
   Future<void> _revealExportedFile(String outputPath) async {
@@ -1864,7 +1885,6 @@ class _ClusterTile extends StatelessWidget {
     required this.pageLabel,
     required this.selected,
     required this.multiSelected,
-    required this.disableTransparency,
     required this.onTap,
     required this.onCheckChanged,
   });
@@ -1873,7 +1893,6 @@ class _ClusterTile extends StatelessWidget {
   final String pageLabel;
   final bool selected;
   final bool multiSelected;
-  final bool disableTransparency;
   final VoidCallback onTap;
   final ValueChanged<bool?> onCheckChanged;
 
@@ -1883,12 +1902,8 @@ class _ClusterTile extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     return Card(
       color: selected
-          ? (disableTransparency
-                ? colorScheme.primaryContainer
-                : colorScheme.primaryContainer.withValues(alpha: 0.72))
-          : (disableTransparency
-                ? colorScheme.surfaceContainerLow
-                : Theme.of(context).cardColor),
+          ? colorScheme.primaryContainer.withValues(alpha: 0.72)
+          : Theme.of(context).cardColor,
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
@@ -1908,11 +1923,21 @@ class _ClusterTile extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: Image.memory(
+                    child: cluster.previewImageBytes.isEmpty
+                        ? Container(
+                            width: 64,
+                            height: 86,
+                            color: colorScheme.surfaceContainerHighest,
+                          )
+                        : Image.memory(
                       cluster.previewImageBytes,
                       width: 64,
                       height: 86,
                       fit: BoxFit.cover,
+                      // Decode at display size instead of the full 900px preview.
+                      cacheWidth:
+                          (64 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+                      gaplessPlayback: true,
                     ),
                   ),
                   const SizedBox(width: 12),

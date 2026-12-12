@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -10,7 +9,6 @@ import 'models/app_theme_settings.dart';
 import 'models/cluster_settings.dart';
 import 'services/app_settings_service.dart';
 import 'services/cache_service.dart';
-import 'services/windowing_service.dart';
 import 'state/theme_controller.dart';
 import 'widgets/windows_window_controls.dart';
 
@@ -50,10 +48,6 @@ class _SettingsPageState extends State<SettingsPage> {
     final effectiveBrightness = _effectiveThemeBrightness();
     final oledConfigurable = effectiveBrightness == Brightness.dark;
     final eInkConfigurable = effectiveBrightness == Brightness.light;
-    final micaConfigurable =
-        Platform.isWindows &&
-        !(widget.themeController.settings.eInkOptimized &&
-            effectiveBrightness == Brightness.light);
 
     return Scaffold(
       appBar: AppBar(
@@ -65,7 +59,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         actions: const [
           WindowsWindowControls(),
-          SizedBox(width: 8),
         ],
       ),
       body: SettingsList(
@@ -200,28 +193,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     ? widget.themeController.updateEInkOptimized
                     : null,
               ),
-              if (Platform.isWindows)
-                SettingsTile.switchTile(
-                  initialValue:
-                      widget.themeController.settings.windowsMicaEnabled,
-                  leading: const Icon(Icons.blur_on_rounded),
-                  title: Text(l10n.enableWindowsMica),
-                  description: micaConfigurable
-                      ? null
-                      : Text(l10n.windowsMicaUnavailableWhenEInk),
-                  enabled: micaConfigurable,
-                  onToggle: micaConfigurable
-                      ? widget.themeController.updateWindowsMicaEnabled
-                      : null,
-                ),
-              if (isFlutterWindowingAvailable)
-                SettingsTile.switchTile(
-                  initialValue: widget.themeController.settings.multiWindowMode,
-                  leading: const Icon(Icons.open_in_new_rounded),
-                  title: Text(l10n.enableMultiWindowMode),
-                  description: Text(l10n.multiWindowModeDescription),
-                  onToggle: widget.themeController.updateMultiWindowMode,
-                ),
             ],
           ),
           SettingsSection(
@@ -467,7 +438,7 @@ class _SettingsPageState extends State<SettingsPage> {
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(AppLocalizations.current.cacheCleared(deletedCount)),
+          content: Text(L10n.current.cacheCleared(deletedCount)),
         ),
       );
     } catch (error) {
@@ -477,7 +448,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            AppLocalizations.current.clearCacheFailed(error.toString()),
+            L10n.current.clearCacheFailed(error.toString()),
           ),
         ),
       );
@@ -491,19 +462,19 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   String _smartGroupingLevelLabel(SmartGroupingLevel level) {
-    final l10n = AppLocalizations.current;
+    final l10n = L10n.current;
     switch (level) {
       case SmartGroupingLevel.basic:
         return l10n.groupingLevelBasic;
       case SmartGroupingLevel.balanced:
-        return l10n.groupingModeBalanced;
+        return l10n.groupingLevelBalanced;
       case SmartGroupingLevel.strict:
         return l10n.groupingLevelStrict;
     }
   }
 
   String _smartGroupingLevelDescription(SmartGroupingLevel level) {
-    final l10n = AppLocalizations.current;
+    final l10n = L10n.current;
     switch (level) {
       case SmartGroupingLevel.basic:
         return l10n.groupingModeBasicDescription;
@@ -515,7 +486,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   String _languageModeLabel(AppLanguageMode mode) {
-    final l10n = AppLocalizations.current;
+    final l10n = L10n.current;
     switch (mode) {
       case AppLanguageMode.system:
         return l10n.systemMode;
@@ -529,7 +500,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   String _themeModeLabel(AppThemeMode mode) {
-    final l10n = AppLocalizations.current;
+    final l10n = L10n.current;
     switch (mode) {
       case AppThemeMode.system:
         return l10n.systemMode;
@@ -541,7 +512,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   String _accentModeLabel(AppAccentMode mode) {
-    final l10n = AppLocalizations.current;
+    final l10n = L10n.current;
     switch (mode) {
       case AppAccentMode.system:
         return l10n.systemMode;

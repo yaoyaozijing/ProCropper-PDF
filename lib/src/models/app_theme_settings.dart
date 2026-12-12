@@ -31,8 +31,6 @@ class AppThemeSettings {
     this.accentMode = AppAccentMode.system,
     this.oledOptimized = false,
     this.eInkOptimized = false,
-    this.multiWindowMode = false,
-    this.windowsMicaEnabled = false,
   });
 
   final AppThemeMode themeMode;
@@ -40,8 +38,6 @@ class AppThemeSettings {
   final AppAccentMode accentMode;
   final bool oledOptimized;
   final bool eInkOptimized;
-  final bool multiWindowMode;
-  final bool windowsMicaEnabled;
 
   AppThemeSettings copyWith({
     AppThemeMode? themeMode,
@@ -49,8 +45,6 @@ class AppThemeSettings {
     AppAccentMode? accentMode,
     bool? oledOptimized,
     bool? eInkOptimized,
-    bool? multiWindowMode,
-    bool? windowsMicaEnabled,
   }) {
     return AppThemeSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -58,8 +52,6 @@ class AppThemeSettings {
       accentMode: accentMode ?? this.accentMode,
       oledOptimized: oledOptimized ?? this.oledOptimized,
       eInkOptimized: eInkOptimized ?? this.eInkOptimized,
-      multiWindowMode: multiWindowMode ?? this.multiWindowMode,
-      windowsMicaEnabled: windowsMicaEnabled ?? this.windowsMicaEnabled,
     );
   }
 }

@@ -88,32 +88,12 @@ class ThemeController extends ChangeNotifier {
     unawaited(_settingsService.saveThemeSettings(_settings));
   }
 
-  void updateMultiWindowMode(bool value) {
-    if (_settings.multiWindowMode == value) {
-      return;
-    }
-    _settings = _settings.copyWith(multiWindowMode: value);
-    notifyListeners();
-    unawaited(_settingsService.saveThemeSettings(_settings));
-  }
-
-  void updateWindowsMicaEnabled(bool value) {
-    if (_settings.windowsMicaEnabled == value) {
-      return;
-    }
-    _settings = _settings.copyWith(windowsMicaEnabled: value);
-    notifyListeners();
-    unawaited(_settingsService.saveThemeSettings(_settings));
-  }
-
   void updateSettings({
     required AppThemeMode themeMode,
     required AppLanguageMode languageMode,
     required AppAccentMode accentMode,
     required bool oledOptimized,
     required bool eInkOptimized,
-    required bool multiWindowMode,
-    required bool windowsMicaEnabled,
   }) {
     final next = _settings.copyWith(
       themeMode: themeMode,
@@ -121,16 +101,12 @@ class ThemeController extends ChangeNotifier {
       accentMode: accentMode,
       oledOptimized: oledOptimized,
       eInkOptimized: eInkOptimized,
-      multiWindowMode: multiWindowMode,
-      windowsMicaEnabled: windowsMicaEnabled,
     );
     if (next.themeMode == _settings.themeMode &&
         next.languageMode == _settings.languageMode &&
         next.accentMode == _settings.accentMode &&
         next.oledOptimized == _settings.oledOptimized &&
-        next.eInkOptimized == _settings.eInkOptimized &&
-        next.multiWindowMode == _settings.multiWindowMode &&
-        next.windowsMicaEnabled == _settings.windowsMicaEnabled) {
+        next.eInkOptimized == _settings.eInkOptimized) {
       return;
     }
     _settings = next;

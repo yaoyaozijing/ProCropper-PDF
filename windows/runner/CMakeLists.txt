@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
+  "single_instance.cpp"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -38,3 +39,9 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Console front end for the command-line mode (see cli_launcher.cpp).
+add_executable(procropper_pdf_cli "cli_launcher.cpp")
+apply_standard_settings(procropper_pdf_cli)
+target_compile_definitions(procropper_pdf_cli PRIVATE "NOMINMAX" "UNICODE" "_UNICODE")
+add_dependencies(${BINARY_NAME} procropper_pdf_cli)

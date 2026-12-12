@@ -1,6 +1,9 @@
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' show Size;
 
+import 'package:flutter/foundation.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../l10n/app_localizations.dart';
@@ -8,16 +11,28 @@ import '../models/cluster_settings.dart';
 import '../models/crop_aspect_ratio_lock.dart';
 import '../models/crop_rect.dart';
 import '../models/page_cluster.dart';
+import '../models/page_parity.dart';
 import '../models/pdf_project.dart';
 import 'auto_crop_service.dart';
 import 'page_analysis_service.dart';
+import 'page_clustering.dart';
+import 'parallel_page_analysis.dart';
 import 'preview_merge_service.dart';
 
 class PdfProjectService {
   static const int _maxPreviewPages = 12;
-  static const int _mergeVariability = 20;
+  /// Long side of the render used for per-page auto crop detection, finer
+  /// than the 900 px cluster previews.
+  static const int perPageCropLongSide = 1600;
 
-  AppLocalizations get _l10n => AppLocalizations.current;
+  /// Width of lazily loaded per-page previews (same as cluster previews).
+  static const int _previewWidth = 900;
+
+  /// Pages whose width and height each differ by at most this many points
+  /// from a bucket's reference size share that size bucket.
+  static const double _sizeTolerance = 20;
+
+  AppLocalizations get _l10n => L10n.current;
 
   Future<PdfProject> open(
     String filePath, {
@@ -25,6 +40,7 @@ class PdfProjectService {
     PdfPasswordProvider? passwordProvider,
   }) async {
     String? resolvedPassword;
+    final stopwatch = Stopwatch()..start();
     final document = await PdfDocument.openFile(
       filePath,
       passwordProvider: passwordProvider == null
@@ -35,7 +51,14 @@ class PdfProjectService {
             },
     );
     final fileName = filePath.split(RegExp(r'[\\/]')).last;
-    final clusters = await buildClusters(document, settings: settings);
+    _logTiming('openFile (${document.pages.length} pages)', stopwatch);
+    final clusters = await buildClusters(
+      document,
+      settings: settings,
+      filePath: filePath,
+      password: resolvedPassword,
+    );
+    _logTiming('build clusters total', stopwatch);
     return PdfProject(
       filePath: filePath,
       fileName: fileName,
@@ -47,11 +70,27 @@ class PdfProjectService {
     );
   }
 
+  /// [filePath] and [password] enable multi-core page analysis on platforms
+  /// that support it; without them the serial pdfrx path is used.
   Future<List<PageCluster>> buildClusters(
     PdfDocument document, {
     required ClusterSettings settings,
+    String? filePath,
+    String? password,
   }) async {
-    final coarseBuckets = <String, _ClusterSeedBucket>{};
+    if (settings.perPage) {
+      return _buildPerPageClusters(
+        document,
+        settings: settings,
+        filePath: filePath,
+        password: password,
+      );
+    }
+    final stopwatch = Stopwatch()..start();
+    // Size buckets: a page joins the first bucket of its parity whose
+    // reference size (its first page) is within the tolerance in both width
+    // and height, so near-identical sizes never straddle a rounding boundary.
+    final coarseBuckets = <_ClusterSeedBucket>[];
 
     for (final page in document.pages) {
       if (settings.excludedPages.contains(page.pageNumber)) {
@@ -59,48 +98,47 @@ class PdfProjectService {
       }
       final width = page.width;
       final height = page.height;
-      final roundedWidth = (width / _mergeVariability).floor() * _mergeVariability;
-      final roundedHeight = (height / _mergeVariability).floor() * _mergeVariability;
       final parityKey = settings.separateOddEven
           ? (page.pageNumber.isEven ? 'even' : 'odd')
           : 'all';
-      final parityLabel = settings.separateOddEven
-          ? (page.pageNumber.isEven ? _l10n.even : _l10n.odd)
-          : _l10n.mixed;
-      final key = '$parityKey-$roundedWidth-$roundedHeight';
-      final bucket = coarseBuckets.putIfAbsent(
-        key,
-        () => _ClusterSeedBucket(
-          id: key,
-          parityLabel: parityLabel,
+      final parity = settings.separateOddEven
+          ? PageParity.ofPage(page.pageNumber)
+          : PageParity.mixed;
+      var bucket = coarseBuckets.where((candidate) {
+        return candidate.id.startsWith('$parityKey-') &&
+            (candidate.pageWidth - width).abs() <= _sizeTolerance &&
+            (candidate.pageHeight - height).abs() <= _sizeTolerance;
+      }).firstOrNull;
+      if (bucket == null) {
+        bucket = _ClusterSeedBucket(
+          id: '$parityKey-${width.round()}x${height.round()}-${coarseBuckets.length}',
+          parity: parity,
           layoutLabel: _l10n.mixedLayout,
           groupingReason: '',
           pageWidth: width,
           pageHeight: height,
-        ),
-      );
+        );
+        coarseBuckets.add(bucket);
+      }
       bucket.pages.add(page.pageNumber);
     }
 
-    final analyzedPages = <int, PageAnalysis>{};
-    if (settings.smartGroupingLevel != SmartGroupingLevel.basic) {
-      for (final page in document.pages) {
-        if (settings.excludedPages.contains(page.pageNumber)) {
-          continue;
-        }
-        analyzedPages[page.pageNumber] = await PageAnalysisService.analyzePage(
-          page,
-          edgeFilter: settings.edgeFilter,
-        );
-      }
-    }
+    final analyzedPages = settings.smartGroupingLevel == SmartGroupingLevel.basic
+        ? <int, PageAnalysis>{}
+        : await _analyzePages(
+            document,
+            settings: settings,
+            filePath: filePath,
+            password: password,
+          );
+    stopwatch.reset();
 
     final seeds = <_ClusterSeedBucket>[];
-    final sortedCoarseBuckets = coarseBuckets.values.toList()
+    final sortedCoarseBuckets = coarseBuckets.toList()
       ..sort((a, b) => a.pages.first.compareTo(b.pages.first));
 
     for (final coarseBucket in sortedCoarseBuckets) {
-      final splitBuckets = _splitBySmartGrouping(
+      final splitBuckets = await _splitBySmartGrouping(
         coarseBucket,
         analyzedPages,
         settings.smartGroupingLevel,
@@ -108,27 +146,40 @@ class PdfProjectService {
       seeds.addAll(splitBuckets);
     }
 
-    final clusters = <PageCluster>[];
-    for (var i = 0; i < seeds.length; i++) {
-      final bucket = seeds[i];
+    // Render sequentially (pdfrx serialises rendering anyway), but merge each
+    // preview in a background isolate so the next group can render meanwhile.
+    final previewFutures = <Future<PreviewMergeResult>>[];
+    var previewPageCount = 0;
+    for (final bucket in seeds) {
       final previewPages = _choosePreviewPages(bucket.pages);
-      final preview = await PreviewMergeService.buildClusterPreview(
+      previewPageCount += previewPages.length;
+      final rendered = await PreviewMergeService.renderPages(
         document: document,
         pageNumbers: previewPages,
         pageWidth: bucket.pageWidth,
         pageHeight: bucket.pageHeight,
       );
-      final autoCrop = _buildOverlayAutoCrop(
-        previewBgraBytes: preview.bgraBytes,
-        previewWidth: preview.width,
-        previewHeight: preview.height,
-        edgeFilter: settings.edgeFilter,
+      previewFutures.add(
+        PreviewMergeService.merge(rendered, edgeFilter: settings.edgeFilter),
       );
+    }
+    _logTiming(
+      'preview render (${seeds.length} clusters, $previewPageCount pages)',
+      stopwatch,
+    );
+    final previews = await Future.wait(previewFutures);
+    _logTiming('preview merge wait', stopwatch);
+
+    final clusters = <PageCluster>[];
+    for (var i = 0; i < seeds.length; i++) {
+      final bucket = seeds[i];
+      final preview = previews[i];
+      final autoCrop = _clampCropToPage(preview.autoCrop);
 
       clusters.add(
         PageCluster(
           id: '${bucket.id}-$i',
-          parityLabel: bucket.parityLabel,
+          parity: bucket.parity,
           layoutLabel: bucket.layoutLabel,
           groupingReason: bucket.groupingReason,
           pageWidth: bucket.pageWidth,
@@ -149,11 +200,52 @@ class PdfProjectService {
     return clusters;
   }
 
+  Future<Map<int, PageAnalysis>> _analyzePages(
+    PdfDocument document, {
+    required ClusterSettings settings,
+    required String? filePath,
+    required String? password,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    final pages = document.pages
+        .where((page) => !settings.excludedPages.contains(page.pageNumber))
+        .toList(growable: false);
+
+    if (filePath != null) {
+      final parallel = await ParallelPageAnalysis.analyze(
+        filePath: filePath,
+        password: password,
+        pageNumbers: [for (final page in pages) page.pageNumber],
+        edgeFilter: settings.edgeFilter,
+      );
+      // Only trust a complete result; otherwise redo serially.
+      if (parallel != null && parallel.length == pages.length) {
+        _logTiming(
+          'page analysis (${pages.length} pages, parallel x${ParallelPageAnalysis.workerCount})',
+          stopwatch,
+        );
+        return parallel;
+      }
+    }
+
+    final serial = await PageAnalysisService.analyzePages(
+      pages,
+      edgeFilter: settings.edgeFilter,
+    );
+    _logTiming('page analysis (${pages.length} pages, serial)', stopwatch);
+    return serial;
+  }
+
   Future<PdfProject> rebuildProject(
     PdfProject project, {
     required ClusterSettings settings,
   }) async {
-    final clusters = await buildClusters(project.document, settings: settings);
+    final clusters = await buildClusters(
+      project.document,
+      settings: settings,
+      filePath: project.filePath,
+      password: project.password,
+    );
     return PdfProject(
       filePath: project.filePath,
       fileName: project.fileName,
@@ -165,16 +257,139 @@ class PdfProjectService {
     );
   }
 
+  /// Precise per-page mode: one group per page, each with an auto crop
+  /// detected on its own high-resolution render. Previews are left empty and
+  /// loaded on demand ([loadPreview]) to keep memory bounded.
+  Future<List<PageCluster>> _buildPerPageClusters(
+    PdfDocument document, {
+    required ClusterSettings settings,
+    required String? filePath,
+    required String? password,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    final pages = document.pages
+        .where((page) => !settings.excludedPages.contains(page.pageNumber))
+        .toList(growable: false);
+    final crops = await detectPerPageCrops(
+      document,
+      pageNumbers: [for (final page in pages) page.pageNumber],
+      edgeFilter: settings.edgeFilter,
+      filePath: filePath,
+      password: password,
+    );
+    _logTiming('per-page crops (${pages.length} pages)', stopwatch);
+
+    return [
+      for (final page in pages)
+        _lazyPerPageCluster(
+          page,
+          crops[page.pageNumber] ?? CropRect.full,
+        ),
+    ];
+  }
+
+  PageCluster _lazyPerPageCluster(PdfPage page, CropRect crop) {
+    final previewHeight =
+        math.max(1, (_previewWidth * page.height / page.width).round());
+    final pageNumber = page.pageNumber;
+    return PageCluster(
+      id: 'page-$pageNumber',
+      parity: PageParity.ofPage(pageNumber),
+      layoutLabel: _l10n.perPageLayout,
+      groupingReason: _l10n.perPageGroupingReason(
+        page.width.round(),
+        page.height.round(),
+      ),
+      pageWidth: page.width,
+      pageHeight: page.height,
+      pages: List.unmodifiable([pageNumber]),
+      previewImageBytes: Uint8List(0),
+      previewSize: Size(_previewWidth.toDouble(), previewHeight.toDouble()),
+      previewBgraBytes: Uint8List(0),
+      previewPixelWidth: _previewWidth,
+      previewPixelHeight: previewHeight,
+      cropRects: [_clampCropToPage(crop)],
+      aspectRatioLocks: const [null],
+    );
+  }
+
+  /// Auto crop of each page from its own render at [perPageCropLongSide],
+  /// on all cores where supported, otherwise serially through pdfrx.
+  Future<Map<int, CropRect>> detectPerPageCrops(
+    PdfDocument document, {
+    required List<int> pageNumbers,
+    required EdgeFilterSettings edgeFilter,
+    String? filePath,
+    String? password,
+  }) async {
+    if (filePath != null) {
+      final parallel = await ParallelPageAnalysis.detectCrops(
+        filePath: filePath,
+        password: password,
+        pageNumbers: pageNumbers,
+        edgeFilter: edgeFilter,
+        targetLongSide: perPageCropLongSide,
+      );
+      if (parallel != null && parallel.length == pageNumbers.length) {
+        return parallel;
+      }
+    }
+    return AutoCropService.detectPages(
+      [for (final pageNumber in pageNumbers) document.pages[pageNumber - 1]],
+      targetLongSide: perPageCropLongSide,
+      edgeFilter: edgeFilter,
+    );
+  }
+
+  /// Whether [cluster] is a per-page group whose preview pixels are not kept
+  /// (they are loaded on demand), so crops must be detected from the page.
+  static bool isLazyPerPageCluster(PageCluster cluster) =>
+      cluster.pages.length == 1 && cluster.previewBgraBytes.isEmpty;
+
+  /// Renders the display preview of a lazily loaded per-page group. Only the
+  /// PNG is kept; the raw pixels are dropped to bound memory.
+  Future<PageCluster> loadPreview(PdfDocument document, PageCluster cluster) async {
+    final preview = await PreviewMergeService.buildClusterPreview(
+      document: document,
+      pageNumbers: cluster.pages,
+      pageWidth: cluster.pageWidth,
+      pageHeight: cluster.pageHeight,
+      targetWidth: _previewWidth,
+    );
+    return cluster.copyWith(
+      previewImageBytes: preview.pngBytes,
+      previewSize: preview.size,
+      previewPixelWidth: preview.width,
+      previewPixelHeight: preview.height,
+    );
+  }
+
   Future<PageCluster> rebuildAutoCropForCluster(
     PdfDocument document,
     PageCluster cluster,
     EdgeFilterSettings edgeFilter,
   ) async {
-    final autoCrop = AutoCropService.detectFromBgraPixels(
-      pixels: cluster.previewBgraBytes,
-      width: cluster.previewPixelWidth,
-      height: cluster.previewPixelHeight,
-      edgeFilter: edgeFilter,
+    if (isLazyPerPageCluster(cluster)) {
+      final crops = await detectPerPageCrops(
+        document,
+        pageNumbers: cluster.pages,
+        edgeFilter: edgeFilter,
+      );
+      return cluster.copyWith(
+        cropRects: [_clampCropToPage(crops[cluster.pages.first] ?? CropRect.full)],
+        aspectRatioLocks: const [null],
+      );
+    }
+    final pixels = cluster.previewBgraBytes;
+    final width = cluster.previewPixelWidth;
+    final height = cluster.previewPixelHeight;
+    final autoCrop = await Isolate.run(
+      () => AutoCropService.detectFromBgraPixels(
+        pixels: pixels,
+        width: width,
+        height: height,
+        edgeFilter: edgeFilter,
+      ),
     );
     return cluster.copyWith(
       cropRects: [_clampCropToPage(autoCrop)],
@@ -185,7 +400,7 @@ class PdfProjectService {
   Future<PageCluster> createManualClusterFromPages(
     PdfDocument document, {
     required List<int> pages,
-    required String parityLabel,
+    required PageParity parity,
     List<CropRect>? cropRects,
     List<CropAspectRatioLock?>? aspectRatioLocks,
   }) async {
@@ -199,22 +414,17 @@ class PdfProjectService {
       pageHeight: firstPage.height,
     );
 
-    final suggestedCrop = _buildOverlayAutoCrop(
-      previewBgraBytes: preview.bgraBytes,
-      previewWidth: preview.width,
-      previewHeight: preview.height,
-      edgeFilter: const EdgeFilterSettings(),
-    );
+    final suggestedCrop = _clampCropToPage(preview.autoCrop);
 
     return PageCluster(
       id: 'manual-${sortedPages.join("-")}-${DateTime.now().microsecondsSinceEpoch}',
-      parityLabel: parityLabel,
+      parity: parity,
       layoutLabel: _manualLayoutLabel(
         pages: sortedPages,
-        parityLabel: parityLabel,
+        parity: parity,
       ),
       groupingReason: _buildManualGroupingReason(
-        parityLabel: parityLabel,
+        parity: parity,
         pageWidth: firstPage.width,
         pageHeight: firstPage.height,
         pageCount: sortedPages.length,
@@ -238,17 +448,17 @@ class PdfProjectService {
     );
   }
 
-  List<_ClusterSeedBucket> _splitBySmartGrouping(
+  Future<List<_ClusterSeedBucket>> _splitBySmartGrouping(
     _ClusterSeedBucket bucket,
     Map<int, PageAnalysis> analyzedPages,
     SmartGroupingLevel level,
-  ) {
+  ) async {
     if (level == SmartGroupingLevel.basic || bucket.pages.length <= 1) {
       return [
         bucket.copyWith(
           layoutLabel: analyzedPages[bucket.pages.first]?.layoutLabel ?? _l10n.mixedLayout,
           groupingReason: _buildGroupingReason(
-            parityLabel: bucket.parityLabel,
+            parity: bucket.parity,
             layoutLabel: analyzedPages[bucket.pages.first]?.layoutLabel ?? _l10n.mixedLayout,
             pageWidth: bucket.pageWidth,
             pageHeight: bucket.pageHeight,
@@ -261,65 +471,36 @@ class PdfProjectService {
       ];
     }
 
-    final threshold = switch (level) {
-      SmartGroupingLevel.basic => 0.28,
-      SmartGroupingLevel.balanced => 0.2,
-      SmartGroupingLevel.strict => 0.13,
-    };
+    final strict = level == SmartGroupingLevel.strict;
+    final threshold = strict ? 0.13 : 0.2;
 
     final sortedPages = [...bucket.pages]..sort();
-    final smartBuckets = <_SmartClusterBucket>[];
+    // Pages without an analysis can't be compared; each stays on its own.
+    final analyzed = [
+      for (final page in sortedPages)
+        if (analyzedPages[page] != null) page,
+    ];
+    final unanalyzed = [
+      for (final page in sortedPages)
+        if (analyzedPages[page] == null) page,
+    ];
+    final clusters = await PageClustering.cluster(
+      [for (final page in analyzed) analyzedPages[page]!.fingerprint],
+      threshold,
+    );
+    final pageGroups = <List<int>>[
+      for (final cluster in clusters) [for (final i in cluster) analyzed[i]],
+      for (final page in unanalyzed) [page],
+    ];
 
-    for (final pageNumber in sortedPages) {
-      final analysis = analyzedPages[pageNumber];
-      if (analysis == null) {
-        smartBuckets.add(
-          _SmartClusterBucket(
-            pages: [pageNumber],
-            fingerprint: null,
-          ),
-        );
-        continue;
-      }
-
-      _SmartClusterBucket? bestBucket;
-      var bestDistance = double.infinity;
-      for (final candidate in smartBuckets) {
-        if (candidate.fingerprint == null) {
-          continue;
-        }
-        final distance = analysis.fingerprint.distanceTo(candidate.fingerprint!);
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          bestBucket = candidate;
-        }
-      }
-
-      if (bestBucket == null || bestDistance > threshold) {
-        smartBuckets.add(
-          _SmartClusterBucket(
-            pages: [pageNumber],
-            fingerprint: analysis.fingerprint,
-          ),
-        );
-        continue;
-      }
-
-      bestBucket.pages.add(pageNumber);
-      bestBucket.fingerprint = bestBucket.fingerprint!.mergeWith(
-        analysis.fingerprint,
-        bestBucket.pages.length - 1,
-      );
-    }
-
-    final resolvedBuckets = smartBuckets.map((smartBucket) {
-      final pages = [...smartBucket.pages]..sort();
+    final resolvedBuckets = pageGroups.map((group) {
+      final pages = [...group]..sort();
       return _ClusterSeedBucket(
         id: '${bucket.id}-${pages.first}',
-        parityLabel: bucket.parityLabel,
+        parity: bucket.parity,
         layoutLabel: _resolveLayoutLabelForBucket(pages, analyzedPages),
         groupingReason: _buildGroupingReason(
-          parityLabel: bucket.parityLabel,
+          parity: bucket.parity,
           layoutLabel: _resolveLayoutLabelForBucket(pages, analyzedPages),
           pageWidth: bucket.pageWidth,
           pageHeight: bucket.pageHeight,
@@ -334,22 +515,25 @@ class PdfProjectService {
     }).toList()
       ..sort((a, b) => a.pages.first.compareTo(b.pages.first));
 
-    return _splitOutlierPages(resolvedBuckets, analyzedPages);
+    return _splitOutlierPages(
+      resolvedBuckets,
+      analyzedPages,
+      // A page is an outlier when it is farther from its group's mean than
+      // both a floor and a multiple of the group's median spread. Strict mode
+      // splits outliers more readily so it doesn't end up coarser than
+      // balanced mode. Below a floor of ~0.11, ordinary page-to-page variation
+      // starts being flagged, hence 0.12 for strict.
+      minDistance: strict ? 0.12 : 0.14,
+      medianFactor: strict ? 2.2 : 2.4,
+    );
   }
 
-  CropRect _buildOverlayAutoCrop({
-    required Uint8List previewBgraBytes,
-    required int previewWidth,
-    required int previewHeight,
-    required EdgeFilterSettings edgeFilter,
-  }) {
-    final autoCrop = AutoCropService.detectFromBgraPixels(
-      pixels: previewBgraBytes,
-      width: previewWidth,
-      height: previewHeight,
-      edgeFilter: edgeFilter,
-    );
-    return _clampCropToPage(autoCrop);
+  static void _logTiming(String phase, Stopwatch stopwatch) {
+    if (kReleaseMode) {
+      return;
+    }
+    debugPrint('[perf] $phase: ${stopwatch.elapsedMilliseconds} ms');
+    stopwatch.reset();
   }
 
   CropRect _clampCropToPage(CropRect crop) {
@@ -387,8 +571,10 @@ class PdfProjectService {
 
   List<_ClusterSeedBucket> _splitOutlierPages(
     List<_ClusterSeedBucket> buckets,
-    Map<int, PageAnalysis> analyzedPages,
-  ) {
+    Map<int, PageAnalysis> analyzedPages, {
+    required double minDistance,
+    required double medianFactor,
+  }) {
     final result = <_ClusterSeedBucket>[];
     for (final bucket in buckets) {
       if (bucket.pages.length <= 2) {
@@ -405,7 +591,11 @@ class PdfProjectService {
         continue;
       }
 
-      final reference = analyses.first.fingerprint;
+      // Compare against the group's mean fingerprint rather than its first
+      // page, which may itself be the odd one out (a cover, a chapter opener).
+      final reference = PageFingerprint.average(
+        [for (final analysis in analyses) analysis.fingerprint],
+      );
       final distances = analyses
           .map((analysis) => analysis.fingerprint.distanceTo(reference))
           .toList(growable: false);
@@ -414,7 +604,7 @@ class PdfProjectService {
       final normalPages = <int>[];
 
       for (var i = 0; i < analyses.length; i++) {
-        if (distances[i] > math.max(0.14, medianDistance * 2.4)) {
+        if (distances[i] > math.max(minDistance, medianDistance * medianFactor)) {
           outlierPages.add(analyses[i].pageNumber);
         } else {
           normalPages.add(analyses[i].pageNumber);
@@ -432,7 +622,7 @@ class PdfProjectService {
           containsOutlierPage: false,
           layoutLabel: _resolveLayoutLabelForBucket(normalPages, analyzedPages),
           groupingReason: _buildGroupingReason(
-            parityLabel: bucket.parityLabel,
+            parity: bucket.parity,
             layoutLabel: _resolveLayoutLabelForBucket(normalPages, analyzedPages),
             pageWidth: bucket.pageWidth,
             pageHeight: bucket.pageHeight,
@@ -450,7 +640,7 @@ class PdfProjectService {
             layoutLabel:
                 '${analyzedPages[pageNumber]?.layoutLabel ?? _l10n.anomalyPage} · ${_l10n.outlierSuffix}',
             groupingReason: _buildGroupingReason(
-              parityLabel: bucket.parityLabel,
+              parity: bucket.parity,
               layoutLabel:
                   '${analyzedPages[pageNumber]?.layoutLabel ?? _l10n.anomalyPage} · ${_l10n.outlierSuffix}',
               pageWidth: bucket.pageWidth,
@@ -484,16 +674,16 @@ class PdfProjectService {
 
   String _manualLayoutLabel({
     required List<int> pages,
-    required String parityLabel,
+    required PageParity parity,
   }) {
     if (pages.length == 1) {
       return _l10n.manualSinglePage;
     }
-    return parityLabel == _l10n.mixed ? _l10n.manualMixedGroup : _l10n.manualGroup;
+    return parity == PageParity.mixed ? _l10n.manualMixedGroup : _l10n.manualGroup;
   }
 
   static String _buildGroupingReason({
-    required String parityLabel,
+    required PageParity parity,
     required String layoutLabel,
     required double pageWidth,
     required double pageHeight,
@@ -501,10 +691,10 @@ class PdfProjectService {
     required bool smartGroupingApplied,
     required bool containsOutlierPage,
   }) {
-    final roundedWidth = (pageWidth / _mergeVariability).floor() * _mergeVariability;
-    final roundedHeight = (pageHeight / _mergeVariability).floor() * _mergeVariability;
-    return AppLocalizations.current.groupingReason(
-      parityLabel: parityLabel,
+    final roundedWidth = pageWidth.round();
+    final roundedHeight = pageHeight.round();
+    return L10n.current.groupingReason(
+      parityLabel: parity.label,
       layoutLabel: layoutLabel,
       roundedWidth: roundedWidth,
       roundedHeight: roundedHeight,
@@ -515,15 +705,15 @@ class PdfProjectService {
   }
 
   String _buildManualGroupingReason({
-    required String parityLabel,
+    required PageParity parity,
     required double pageWidth,
     required double pageHeight,
     required int pageCount,
   }) {
-    final roundedWidth = (pageWidth / _mergeVariability).floor() * _mergeVariability;
-    final roundedHeight = (pageHeight / _mergeVariability).floor() * _mergeVariability;
-    return AppLocalizations.current.manualGroupingReason(
-      parityLabel: parityLabel,
+    final roundedWidth = pageWidth.round();
+    final roundedHeight = pageHeight.round();
+    return L10n.current.manualGroupingReason(
+      parityLabel: parity.label,
       roundedWidth: roundedWidth,
       roundedHeight: roundedHeight,
       pageCount: pageCount,
@@ -534,7 +724,7 @@ class PdfProjectService {
 class _ClusterSeedBucket {
   _ClusterSeedBucket({
     required this.id,
-    required this.parityLabel,
+    required this.parity,
     required this.layoutLabel,
     required this.groupingReason,
     required this.pageWidth,
@@ -544,7 +734,7 @@ class _ClusterSeedBucket {
   }) : pages = pages ?? <int>[];
 
   final String id;
-  final String parityLabel;
+  final PageParity parity;
   final String layoutLabel;
   final String groupingReason;
   final double pageWidth;
@@ -554,7 +744,7 @@ class _ClusterSeedBucket {
 
   _ClusterSeedBucket copyWith({
     String? id,
-    String? parityLabel,
+    PageParity? parity,
     String? layoutLabel,
     String? groupingReason,
     double? pageWidth,
@@ -564,7 +754,7 @@ class _ClusterSeedBucket {
   }) {
     return _ClusterSeedBucket(
       id: id ?? this.id,
-      parityLabel: parityLabel ?? this.parityLabel,
+      parity: parity ?? this.parity,
       layoutLabel: layoutLabel ?? this.layoutLabel,
       groupingReason: groupingReason ?? this.groupingReason,
       pageWidth: pageWidth ?? this.pageWidth,
@@ -573,14 +763,4 @@ class _ClusterSeedBucket {
       containsOutlierPage: containsOutlierPage ?? this.containsOutlierPage,
     );
   }
-}
-
-class _SmartClusterBucket {
-  _SmartClusterBucket({
-    required this.pages,
-    required this.fingerprint,
-  });
-
-  final List<int> pages;
-  PageFingerprint? fingerprint;
 }

@@ -222,10 +222,17 @@ class _CropEditorState extends State<CropEditor> {
                   children: [
                     Positioned.fromRect(
                       rect: imageRect,
-                      child: Image.memory(
-                        widget.previewBytes,
-                        fit: BoxFit.fill,
-                      ),
+                      // Empty bytes: a per-page preview still being loaded.
+                      child: widget.previewBytes.isEmpty
+                          ? const ColoredBox(
+                              color: Colors.white,
+                              child: Center(child: CircularProgressIndicator()),
+                            )
+                          : Image.memory(
+                              widget.previewBytes,
+                              fit: BoxFit.fill,
+                              gaplessPlayback: true,
+                            ),
                     ),
                     Positioned.fill(
                       child: CustomPaint(

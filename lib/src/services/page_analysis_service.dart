@@ -1,3 +1,4 @@
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -7,6 +8,15 @@ import '../l10n/app_localizations.dart';
 import '../models/cluster_settings.dart';
 import '../models/crop_rect.dart';
 
+enum PageLayoutKind {
+  blank,
+  heavyContent,
+  title,
+  headerProminent,
+  footerProminent,
+  body,
+}
+
 class PageAnalysis {
   const PageAnalysis({
     required this.pageNumber,
@@ -14,7 +24,7 @@ class PageAnalysis {
     required this.pageHeight,
     required this.fingerprint,
     required this.suggestedCrop,
-    required this.layoutLabel,
+    required this.layoutKind,
   });
 
   final int pageNumber;
@@ -22,7 +32,21 @@ class PageAnalysis {
   final double pageHeight;
   final PageFingerprint fingerprint;
   final CropRect suggestedCrop;
-  final String layoutLabel;
+  final PageLayoutKind layoutKind;
+
+  /// Resolved lazily so analysis can run in a background isolate, where the
+  /// UI isolate's [L10n.current] is not available.
+  String get layoutLabel {
+    final l10n = L10n.current;
+    return switch (layoutKind) {
+      PageLayoutKind.blank => l10n.blankPage,
+      PageLayoutKind.heavyContent => l10n.heavyContentPage,
+      PageLayoutKind.title => l10n.titlePage,
+      PageLayoutKind.headerProminent => l10n.headerProminent,
+      PageLayoutKind.footerProminent => l10n.footerProminent,
+      PageLayoutKind.body => l10n.bodyPage,
+    };
+  }
 }
 
 class PageFingerprint {
@@ -75,6 +99,15 @@ class PageFingerprint {
         (rowDistance * 0.16) +
         (columnDistance * 0.16) +
         sparsePenalty;
+  }
+
+  /// The mean of [fingerprints] (must not be empty).
+  static PageFingerprint average(List<PageFingerprint> fingerprints) {
+    var mean = fingerprints.first;
+    for (var i = 1; i < fingerprints.length; i++) {
+      mean = mean.mergeWith(fingerprints[i], i);
+    }
+    return mean;
   }
 
   PageFingerprint mergeWith(PageFingerprint other, int currentCount) {
@@ -175,6 +208,102 @@ class PageFingerprint {
 
 class PageAnalysisService {
   static const int _profileBins = 12;
+  static const int _isolateBatchSize = 24;
+
+  /// Renders [pages] at a small size on the calling isolate (pdfrx does the
+  /// actual rasterisation off the UI thread) and runs the pixel analysis in
+  /// background isolates, so the UI stays responsive on large documents.
+  static Future<Map<int, PageAnalysis>> analyzePages(
+    Iterable<PdfPage> pages, {
+    int targetLongSide = 240,
+    EdgeFilterSettings edgeFilter = const EdgeFilterSettings(),
+  }) async {
+    final result = <int, PageAnalysis>{};
+    final pending = <Future<List<PageAnalysis>>>[];
+    var batch = <_RenderedPage>[];
+
+    for (final page in pages) {
+      final scale = targetLongSide / math.max(page.width, page.height);
+      final image = await page.render(
+        fullWidth: math.max(1, (page.width * scale).round()).toDouble(),
+        fullHeight: math.max(1, (page.height * scale).round()).toDouble(),
+      );
+      if (image == null) {
+        result[page.pageNumber] = _blankAnalysis(page);
+        continue;
+      }
+      try {
+        batch.add(
+          _RenderedPage(
+            pageNumber: page.pageNumber,
+            pageWidth: page.width,
+            pageHeight: page.height,
+            pixels: TransferableTypedData.fromList([image.pixels]),
+            width: image.width,
+            height: image.height,
+          ),
+        );
+      } finally {
+        image.dispose();
+      }
+      if (batch.length >= _isolateBatchSize) {
+        pending.add(_analyzeBatchInIsolate(batch, edgeFilter));
+        batch = <_RenderedPage>[];
+      }
+    }
+    if (batch.isNotEmpty) {
+      pending.add(_analyzeBatchInIsolate(batch, edgeFilter));
+    }
+
+    for (final analyses in await Future.wait(pending)) {
+      for (final analysis in analyses) {
+        result[analysis.pageNumber] = analysis;
+      }
+    }
+    return result;
+  }
+
+  static Future<List<PageAnalysis>> _analyzeBatchInIsolate(
+    List<_RenderedPage> batch,
+    EdgeFilterSettings edgeFilter,
+  ) {
+    return Isolate.run(() {
+      return [
+        for (final item in batch)
+          analyzePixels(
+            pageNumber: item.pageNumber,
+            pageWidth: item.pageWidth,
+            pageHeight: item.pageHeight,
+            pixels: item.pixels.materialize().asUint8List(),
+            width: item.width,
+            height: item.height,
+            edgeFilter: edgeFilter,
+          ),
+      ];
+    });
+  }
+
+  static PageAnalysis _blankAnalysis(PdfPage page) {
+    return PageAnalysis(
+      pageNumber: page.pageNumber,
+      pageWidth: page.width,
+      pageHeight: page.height,
+      fingerprint: const PageFingerprint(
+        inkRatio: 0,
+        headerDensity: 0,
+        footerDensity: 0,
+        leftDensity: 0,
+        rightDensity: 0,
+        centerX: 0.5,
+        centerY: 0.5,
+        contentBounds: CropRect.full,
+        rowProfile: <double>[],
+        columnProfile: <double>[],
+      ),
+      suggestedCrop: CropRect.full,
+      layoutKind: PageLayoutKind.blank,
+    );
+  }
 
   static Future<PageAnalysis> analyzePage(
     PdfPage page, {
@@ -210,7 +339,7 @@ class PageAnalysisService {
           columnProfile: <double>[],
         ),
         suggestedCrop: CropRect.full,
-        layoutLabel: AppLocalizations.current.blankPage,
+        layoutKind: PageLayoutKind.blank,
       );
     }
 
@@ -337,7 +466,7 @@ class PageAnalysisService {
         columnProfile: columnProfile,
       ),
       suggestedCrop: contentBounds,
-      layoutLabel: _resolveLayoutLabel(
+      layoutKind: _resolveLayoutKind(
         inkRatio: inkRatio,
         contentBounds: contentBounds,
         headerDensity: headerDensity,
@@ -346,31 +475,31 @@ class PageAnalysisService {
     );
   }
 
-  static String _resolveLayoutLabel({
+  static PageLayoutKind _resolveLayoutKind({
     required double inkRatio,
     required CropRect contentBounds,
     required double headerDensity,
     required double footerDensity,
   }) {
     if (inkRatio < 0.01) {
-      return AppLocalizations.current.blankPage;
+      return PageLayoutKind.blank;
     }
     final contentHeight = contentBounds.height;
     final topMargin = contentBounds.top;
     final bottomMargin = 1 - contentBounds.bottom;
     if (inkRatio > 0.22) {
-      return AppLocalizations.current.heavyContentPage;
+      return PageLayoutKind.heavyContent;
     }
     if (contentHeight < 0.58 || (topMargin > 0.18 && bottomMargin > 0.18)) {
-      return AppLocalizations.current.titlePage;
+      return PageLayoutKind.title;
     }
     if (headerDensity > footerDensity * 1.45 && topMargin < 0.1) {
-      return AppLocalizations.current.headerProminent;
+      return PageLayoutKind.headerProminent;
     }
     if (footerDensity > headerDensity * 1.45 && bottomMargin < 0.1) {
-      return AppLocalizations.current.footerProminent;
+      return PageLayoutKind.footerProminent;
     }
-    return AppLocalizations.current.bodyPage;
+    return PageLayoutKind.body;
   }
 
   static List<double> _normalizeProfile(List<double> values, double divisor) {
@@ -440,3 +569,22 @@ class PageAnalysisService {
     ).normalized();
   }
 }
+
+class _RenderedPage {
+  const _RenderedPage({
+    required this.pageNumber,
+    required this.pageWidth,
+    required this.pageHeight,
+    required this.pixels,
+    required this.width,
+    required this.height,
+  });
+
+  final int pageNumber;
+  final double pageWidth;
+  final double pageHeight;
+  final TransferableTypedData pixels;
+  final int width;
+  final int height;
+}
+

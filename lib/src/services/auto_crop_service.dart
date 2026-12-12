@@ -1,3 +1,4 @@
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -7,6 +8,56 @@ import '../models/cluster_settings.dart';
 import '../models/crop_rect.dart';
 
 class AutoCropService {
+  /// Pages per background isolate batch. High-resolution renders are large
+  /// (~7 MB at 1600 px), so batches stay small to bound memory.
+  static const int _isolateBatchSize = 4;
+
+  /// Detects the crop of each page from its own render, serially through
+  /// pdfrx, with the pixel work in background isolates. Used where the
+  /// multi-core path (ParallelPageAnalysis.detectCrops) is unavailable.
+  static Future<Map<int, CropRect>> detectPages(
+    Iterable<PdfPage> pages, {
+    required int targetLongSide,
+    EdgeFilterSettings edgeFilter = const EdgeFilterSettings(),
+  }) async {
+    final result = <int, CropRect>{};
+    final pending = <Future<Map<int, CropRect>>>[];
+    var batch = <(int, TransferableTypedData, int, int)>[];
+
+    for (final page in pages) {
+      final scale = targetLongSide / math.max(page.width, page.height);
+      final image = await page.render(
+        fullWidth: math.max(1, (page.width * scale).round()).toDouble(),
+        fullHeight: math.max(1, (page.height * scale).round()).toDouble(),
+      );
+      if (image == null) {
+        result[page.pageNumber] = CropRect.full;
+        continue;
+      }
+      try {
+        batch.add((
+          page.pageNumber,
+          TransferableTypedData.fromList([image.pixels]),
+          image.width,
+          image.height,
+        ));
+      } finally {
+        image.dispose();
+      }
+      if (batch.length >= _isolateBatchSize) {
+        pending.add(_detectBatchInIsolate(batch, edgeFilter));
+        batch = [];
+      }
+    }
+    if (batch.isNotEmpty) {
+      pending.add(_detectBatchInIsolate(batch, edgeFilter));
+    }
+    for (final crops in await Future.wait(pending)) {
+      result.addAll(crops);
+    }
+    return result;
+  }
+
   static Future<CropRect> detectForPage(
     PdfPage page, {
     int targetLongSide = 900,
@@ -34,6 +85,23 @@ class AutoCropService {
     } finally {
       image.dispose();
     }
+  }
+
+  static Future<Map<int, CropRect>> _detectBatchInIsolate(
+    List<(int, TransferableTypedData, int, int)> items,
+    EdgeFilterSettings edgeFilter,
+  ) {
+    return Isolate.run(() {
+      return {
+        for (final (pageNumber, pixels, width, height) in items)
+          pageNumber: detectFromBgraPixels(
+            pixels: pixels.materialize().asUint8List(),
+            width: width,
+            height: height,
+            edgeFilter: edgeFilter,
+          ),
+      };
+    });
   }
 
   static CropRect detectFromBgraPixels({

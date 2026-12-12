@@ -5,11 +5,12 @@ import '../l10n/app_localizations.dart';
 import 'crop_aspect_ratio_lock.dart';
 import 'crop_rect.dart';
 import 'cluster_preview_data.dart';
+import 'page_parity.dart';
 
 class PageCluster {
   PageCluster({
     required this.id,
-    required this.parityLabel,
+    required this.parity,
     required this.layoutLabel,
     required this.groupingReason,
     required this.pageWidth,
@@ -26,7 +27,7 @@ class PageCluster {
   });
 
   final String id;
-  final String parityLabel;
+  final PageParity parity;
   final String layoutLabel;
   final String groupingReason;
   final double pageWidth;
@@ -41,10 +42,12 @@ class PageCluster {
   final List<CropAspectRatioLock?> aspectRatioLocks;
   final bool containsOutlierPage;
 
+  String get parityLabel => parity.label;
+
   String get title {
     final samplePages = pages.take(6).join(', ');
     final suffix = pages.length > 6 ? '...' : '';
-    return AppLocalizations.current.clusterTitle(
+    return L10n.current.clusterTitle(
       parityLabel,
       layoutLabel,
       pages.length,
@@ -67,7 +70,7 @@ class PageCluster {
   }) {
     return PageCluster(
       id: id,
-      parityLabel: parityLabel,
+      parity: parity,
       layoutLabel: layoutLabel ?? this.layoutLabel,
       groupingReason: groupingReason ?? this.groupingReason,
       pageWidth: pageWidth,

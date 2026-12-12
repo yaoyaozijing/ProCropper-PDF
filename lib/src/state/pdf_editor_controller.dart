@@ -9,6 +9,7 @@ import '../models/crop_aspect_ratio_lock.dart';
 import '../models/crop_rect.dart';
 import '../models/crop_clipboard.dart';
 import '../models/page_cluster.dart';
+import '../models/page_parity.dart';
 import '../models/pdf_project.dart';
 import '../services/pdf_export_service.dart';
 import '../services/pdf_project_service.dart';
@@ -42,7 +43,13 @@ class PdfEditorController extends ChangeNotifier {
   String? _lastExportError;
   CropClipboard? _clipboard;
 
-  AppLocalizations get _l10n => AppLocalizations.current;
+  /// Per-page previews loaded on demand: ids being loaded, and loaded ids in
+  /// least-recently-used order (oldest first) for eviction.
+  final Set<String> _loadingPreviewIds = {};
+  final List<String> _lazyPreviewLru = [];
+  static const int _maxLazyPreviews = 48;
+
+  AppLocalizations get _l10n => L10n.current;
 
   PdfProject? get project => _project;
   bool get isBusy => _isBusy;
@@ -65,9 +72,12 @@ class PdfEditorController extends ChangeNotifier {
     ClusterSettings initialSettings = const ClusterSettings(),
     PdfPasswordProvider? passwordProvider,
   }) async {
-    await _runBusy(_l10n.loadingPdf, () async {
+    final status =
+        initialSettings.perPage ? _l10n.perPageDetecting : _l10n.loadingPdf;
+    await _runBusy(status, () async {
       final previousProject = _project;
       _resetTransientState();
+      _resetLazyPreviews();
       _project = null;
       notifyListeners();
       await previousProject?.dispose();
@@ -264,8 +274,34 @@ class PdfEditorController extends ChangeNotifier {
       return;
     }
     await _runBusy(_l10n.recalculatingAllAutoCrop, () async {
+      // Per-page groups are detected in one parallel batch, not one by one.
+      final lazyPages = [
+        for (final cluster in clusters)
+          if (PdfProjectService.isLazyPerPageCluster(cluster)) cluster.pages.first,
+      ];
+      final perPageCrops = lazyPages.isEmpty
+          ? const <int, CropRect>{}
+          : await _projectService.detectPerPageCrops(
+              _project!.document,
+              pageNumbers: lazyPages,
+              edgeFilter: _project!.settings.edgeFilter,
+              filePath: _project!.filePath,
+              password: _project!.password,
+            );
       final rebuiltClusters = <PageCluster>[];
       for (final cluster in clusters) {
+        final perPageCrop = PdfProjectService.isLazyPerPageCluster(cluster)
+            ? perPageCrops[cluster.pages.first]
+            : null;
+        if (perPageCrop != null) {
+          rebuiltClusters.add(
+            cluster.copyWith(
+              cropRects: [perPageCrop.normalized()],
+              aspectRatioLocks: const [null],
+            ),
+          );
+          continue;
+        }
         rebuiltClusters.add(
           await _projectService.rebuildAutoCropForCluster(
             _project!.document,
@@ -302,8 +338,8 @@ class PdfEditorController extends ChangeNotifier {
       final shouldApply = switch (target) {
         ApplyTarget.currentCluster => cluster.id == source.id,
         ApplyTarget.allClusters => true,
-        ApplyTarget.evenClusters => cluster.parityLabel == _l10n.even,
-        ApplyTarget.oddClusters => cluster.parityLabel == _l10n.odd,
+        ApplyTarget.evenClusters => cluster.parity == PageParity.even,
+        ApplyTarget.oddClusters => cluster.parity == PageParity.odd,
       };
       if (shouldApply) {
         currentClusters[i] = cluster.copyWith(
@@ -330,18 +366,22 @@ class PdfEditorController extends ChangeNotifier {
     required Set<int> excludedPages,
     required SmartGroupingLevel smartGroupingLevel,
     required EdgeFilterSettings edgeFilter,
+    bool? perPage,
   }) async {
     if (_project == null) {
       return;
     }
 
-    await _runBusy(_l10n.regrouping, () async {
+    final nextPerPage = perPage ?? _project!.settings.perPage;
+    await _runBusy(nextPerPage ? _l10n.perPageDetecting : _l10n.regrouping, () async {
       final nextSettings = ClusterSettings(
         separateOddEven: separateOddEven,
         excludedPages: {...excludedPages},
         smartGroupingLevel: smartGroupingLevel,
         edgeFilter: edgeFilter,
+        perPage: nextPerPage,
       );
+      _resetLazyPreviews();
       _project = await _projectService.rebuildProject(
         _project!,
         settings: nextSettings,
@@ -373,7 +413,9 @@ class PdfEditorController extends ChangeNotifier {
       final newCluster = await _projectService.createManualClusterFromPages(
         _project!.document,
         pages: mergedPages,
-        parityLabel: _mergedParityLabel(sourceClusters),
+        parity: PageParity.combine(
+          sourceClusters.map((cluster) => cluster.parity),
+        ),
         cropRects: sourceClusters.first.cropRects.map((rect) => rect.normalized()).toList(),
         aspectRatioLocks: List<CropAspectRatioLock?>.of(sourceClusters.first.aspectRatioLocks),
       );
@@ -411,7 +453,7 @@ class PdfEditorController extends ChangeNotifier {
       final newCluster = await _projectService.createManualClusterFromPages(
         _project!.document,
         pages: selectedPages,
-        parityLabel: _parityLabelForPages(selectedPages),
+        parity: PageParity.ofPages(selectedPages),
       );
 
       final updatedClusters = <PageCluster>[];
@@ -428,7 +470,7 @@ class PdfEditorController extends ChangeNotifier {
           await _projectService.createManualClusterFromPages(
             _project!.document,
             pages: remainingPages,
-            parityLabel: _parityLabelForPages(remainingPages),
+            parity: PageParity.ofPages(remainingPages),
             cropRects: cluster.cropRects.map((rect) => rect.normalized()).toList(),
             aspectRatioLocks: List<CropAspectRatioLock?>.of(cluster.aspectRatioLocks),
           ),
@@ -529,6 +571,94 @@ class PdfEditorController extends ChangeNotifier {
     _exportStatus = null;
   }
 
+  /// Loads the on-demand preview of the group at [index] (precise per-page
+  /// mode). Keeps at most [_maxLazyPreviews] loaded, evicting the least
+  /// recently used ones other than the selected group.
+  Future<void> ensurePreviewLoaded(int index) async {
+    final project = _project;
+    if (project == null || index < 0 || index >= project.clusters.length) {
+      return;
+    }
+    final cluster = project.clusters[index];
+    if (cluster.previewImageBytes.isNotEmpty) {
+      _touchLazyPreview(cluster.id);
+      return;
+    }
+    if (!_loadingPreviewIds.add(cluster.id)) {
+      return;
+    }
+    try {
+      final loaded = await _projectService.loadPreview(project.document, cluster);
+      // The project may have been regrouped or closed meanwhile.
+      if (_project == null || !identical(_project!.document, project.document)) {
+        return;
+      }
+      final currentIndex = clusters.indexWhere((c) => c.id == cluster.id);
+      if (currentIndex < 0) {
+        return;
+      }
+      // Keep the current crops: the user may have edited them meanwhile.
+      final updated = [...clusters];
+      updated[currentIndex] = updated[currentIndex].copyWith(
+        previewImageBytes: loaded.previewImageBytes,
+        previewSize: loaded.previewSize,
+        previewPixelWidth: loaded.previewPixelWidth,
+        previewPixelHeight: loaded.previewPixelHeight,
+      );
+      _touchLazyPreview(cluster.id);
+      _evictLazyPreviews(updated);
+      _setClusters(updated);
+    } catch (_) {
+      // A failed preview leaves the placeholder; the crop is unaffected.
+    } finally {
+      _loadingPreviewIds.remove(cluster.id);
+    }
+  }
+
+  void _touchLazyPreview(String id) {
+    _lazyPreviewLru
+      ..remove(id)
+      ..add(id);
+  }
+
+  void _evictLazyPreviews(List<PageCluster> updated) {
+    final selectedId = selectedCluster?.id;
+    var index = 0;
+    while (_lazyPreviewLru.length > _maxLazyPreviews &&
+        index < _lazyPreviewLru.length) {
+      final id = _lazyPreviewLru[index];
+      final clusterIndex = updated.indexWhere((c) => c.id == id);
+      if (id == selectedId) {
+        index++;
+        continue;
+      }
+      _lazyPreviewLru.removeAt(index);
+      if (clusterIndex >= 0 &&
+          PdfProjectService.isLazyPerPageCluster(updated[clusterIndex])) {
+        updated[clusterIndex] =
+            updated[clusterIndex].copyWith(previewImageBytes: Uint8List(0));
+      }
+    }
+  }
+
+  void _resetLazyPreviews() {
+    _lazyPreviewLru.clear();
+    _loadingPreviewIds.clear();
+  }
+
+  void _setClusters(List<PageCluster> updatedClusters) {
+    _project = PdfProject(
+      filePath: _project!.filePath,
+      fileName: _project!.fileName,
+      document: _project!.document,
+      clusters: updatedClusters,
+      pageCount: _project!.pageCount,
+      settings: _project!.settings,
+      password: _project!.password,
+    );
+    notifyListeners();
+  }
+
   void _replaceCluster(PageCluster updatedCluster) {
     if (_project == null) {
       return;
@@ -545,20 +675,6 @@ class PdfEditorController extends ChangeNotifier {
       password: _project!.password,
     );
     notifyListeners();
-  }
-
-  String _mergedParityLabel(List<PageCluster> clustersToMerge) {
-    final labels = clustersToMerge.map((cluster) => cluster.parityLabel).toSet();
-    return labels.length == 1 ? labels.first : _l10n.mixed;
-  }
-
-  String _parityLabelForPages(List<int> pages) {
-    final hasOdd = pages.any((page) => page.isOdd);
-    final hasEven = pages.any((page) => page.isEven);
-    if (hasOdd && hasEven) {
-      return _l10n.mixed;
-    }
-    return hasEven ? _l10n.even : _l10n.odd;
   }
 
   Future<void> _runBusy(String status, Future<void> Function() action) async {

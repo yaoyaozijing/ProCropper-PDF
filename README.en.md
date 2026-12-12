@@ -26,9 +26,56 @@ The system can automatically analyze page structure based on page content (text/
 - [x] E-ink display optimization
 - [x] Encrypted PDF processing
 - [x] Preview cropped results
-- [x] Multi-window support (experimental)
 - [x] Fully automatic batch cropping
-- [ ] Performance optimization and improved large-file support
+- [x] Precise per-page cropping
+- [x] Command-line mode (Windows, Linux)
+- [x] Performance optimization and improved large-file support
+
+# Command-Line Mode
+
+On desktop (Windows, Linux) the app can crop from the command line without a window, for scripts and batch jobs. It uses the same grouping and auto-crop pipeline as the GUI and does not interfere with a running GUI instance.
+
+```
+procropper_pdf_cli <input> [<input> ...] [options]      # Windows
+procropper_pdf --cli <input> [<input> ...] [options]    # Linux (also works on Windows)
+```
+
+`<input>` is a PDF file or a folder of PDFs.
+
+| Option | Description |
+|---|---|
+| `-o, --output <path>` | Output file (one PDF input only) or output folder. Default: `<name>_cropped.pdf` next to each source |
+| `--per-page` | Precise per-page mode: detect every page on its own |
+| `--level <level>` | Grouping level: `balanced` (default) or `strict` |
+| `--no-odd-even` | Do not separate odd and even pages |
+| `--exclude <pages>` | Pages to leave uncropped, e.g. `1-3,10` |
+| `--edge-filter <l,t,r,b>` | Percentage of each page edge to ignore when detecting, e.g. `0,5,0,5` |
+| `-r, --recursive` | Also process PDFs in subfolders (the folder structure is kept in the output) |
+| `--password <pwd>` | Password for encrypted PDFs |
+| `-f, --overwrite` | Replace existing output files (default: skip them) |
+| `-h, --help` | Show help |
+
+Exit codes: `0` success, `1` some files failed, `2` invalid arguments.
+
+Examples:
+
+```powershell
+# Crop one file into D:\out\book.pdf
+procropper_pdf_cli book.pdf -o D:\out\book.pdf
+
+# Precise per-page mode
+procropper_pdf_cli scan.pdf --per-page
+
+# A whole folder, recursively, strict grouping, into another folder
+procropper_pdf_cli D:\papers -r --level strict -o D:\papers_cropped
+```
+
+Notes:
+
+- On Windows, use `procropper_pdf_cli.exe` next to the main executable: shells wait for it and get its exit code. `procropper_pdf.exe --cli` also works, but the shell does not wait for it to finish.
+- On Linux a graphical session (X11 or Wayland) is required.
+- The macOS app runs in the App Sandbox and cannot access arbitrary paths, so command-line mode is not available there; mobile platforms have no command-line mode.
+- The first line on stderr may be a Flutter engine log (Impeller); it can be ignored.
 
 # Supported Platforms
 

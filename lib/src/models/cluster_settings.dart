@@ -38,6 +38,7 @@ class ClusterSettings {
     this.excludedPages = const <int>{},
     this.smartGroupingLevel = SmartGroupingLevel.balanced,
     this.edgeFilter = const EdgeFilterSettings(),
+    this.perPage = false,
   });
 
   final bool separateOddEven;
@@ -45,17 +46,23 @@ class ClusterSettings {
   final SmartGroupingLevel smartGroupingLevel;
   final EdgeFilterSettings edgeFilter;
 
+  /// Precise per-page mode: every page is its own group and gets its own
+  /// high-resolution auto crop. Grouping options are ignored.
+  final bool perPage;
+
   ClusterSettings copyWith({
     bool? separateOddEven,
     Set<int>? excludedPages,
     SmartGroupingLevel? smartGroupingLevel,
     EdgeFilterSettings? edgeFilter,
+    bool? perPage,
   }) {
     return ClusterSettings(
       separateOddEven: separateOddEven ?? this.separateOddEven,
       excludedPages: excludedPages ?? this.excludedPages,
       smartGroupingLevel: smartGroupingLevel ?? this.smartGroupingLevel,
       edgeFilter: edgeFilter ?? this.edgeFilter,
+      perPage: perPage ?? this.perPage,
     );
   }
 }

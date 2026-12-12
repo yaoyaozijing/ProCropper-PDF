@@ -3,8 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../l10n/app_localizations.dart';
+import '../services/main_window.dart';
 
+/// Lets the user drag the (title-bar-less) window by [child] on Windows.
 class WindowsDragToMoveArea extends StatelessWidget {
   const WindowsDragToMoveArea({
     required this.child,
@@ -18,131 +19,34 @@ class WindowsDragToMoveArea extends StatelessWidget {
     if (!Platform.isWindows) {
       return child;
     }
-    return DragToMoveArea(child: child);
+    return DragToMoveArea(window: MainWindow.current, child: child);
   }
 }
 
-class WindowsWindowControls extends StatefulWidget {
+/// Minimize, maximize/restore and close buttons for the app bar on Windows,
+/// drawn by window_manager's [WindowCaption] (Windows 11 style, with Snap
+/// Layouts on the maximize button). Sits at the top right like the system's
+/// own caption buttons, flush with the window's right edge. Elsewhere it is
+/// just the app bar's trailing gap.
+class WindowsWindowControls extends StatelessWidget {
   const WindowsWindowControls({super.key});
 
-  @override
-  State<WindowsWindowControls> createState() => _WindowsWindowControlsState();
-}
-
-class _WindowsWindowControlsState extends State<WindowsWindowControls>
-    with WindowListener {
-  bool _isMaximized = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (!Platform.isWindows) {
-      return;
-    }
-    windowManager.addListener(this);
-    _refreshWindowState();
-  }
-
-  @override
-  void dispose() {
-    if (Platform.isWindows) {
-      windowManager.removeListener(this);
-    }
-    super.dispose();
-  }
+  static const double _buttonWidth = 46;
 
   @override
   Widget build(BuildContext context) {
     if (!Platform.isWindows) {
-      return const SizedBox.shrink();
+      return const SizedBox(width: 8);
     }
-    final l10n = context.l10n;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _WindowCaptionButton(
-          tooltip: l10n.minimize,
-          glyph: '\uE921',
-          onPressed: () => windowManager.minimize(),
-        ),
-        _WindowCaptionButton(
-          tooltip: _isMaximized ? l10n.restore : l10n.maximize,
-          glyph: _isMaximized ? '\uE923' : '\uE922',
-          onPressed: _toggleMaximize,
-        ),
-        _WindowCaptionButton(
-          tooltip: l10n.close,
-          glyph: '\uE8BB',
-          onPressed: () => windowManager.close(),
-        ),
-      ],
-    );
-  }
-
-  @override
-  void onWindowMaximize() {
-    _setMaximized(true);
-  }
-
-  @override
-  void onWindowUnmaximize() {
-    _setMaximized(false);
-  }
-
-  Future<void> _refreshWindowState() async {
-    final isMaximized = await windowManager.isMaximized();
-    if (!mounted) {
-      return;
-    }
-    _setMaximized(isMaximized);
-  }
-
-  Future<void> _toggleMaximize() async {
-    if (_isMaximized) {
-      await windowManager.unmaximize();
-      return;
-    }
-    await windowManager.maximize();
-  }
-
-  void _setMaximized(bool value) {
-    if (!mounted || _isMaximized == value) {
-      return;
-    }
-    setState(() {
-      _isMaximized = value;
-    });
-  }
-}
-
-class _WindowCaptionButton extends StatelessWidget {
-  const _WindowCaptionButton({
-    required this.tooltip,
-    required this.glyph,
-    required this.onPressed,
-  });
-
-  final String tooltip;
-  final String glyph;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 46,
-      height: kToolbarHeight,
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: onPressed,
-        icon: Text(
-          glyph,
-          style: TextStyle(
-            fontFamily: 'Segoe Fluent Icons',
-            fontFamilyFallback: ['Segoe MDL2 Assets'],
-            fontSize: 12,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
+    return Align(
+      alignment: Alignment.topRight,
+      child: SizedBox(
+        width: _buttonWidth * 3,
+        height: kWindowCaptionHeight,
+        child: WindowCaption(
+          window: MainWindow.current,
+          brightness: Theme.of(context).brightness,
+          backgroundColor: Colors.transparent,
         ),
       ),
     );

@@ -63,7 +63,6 @@ class _PdfCropPreviewPageState extends State<PdfCropPreviewPage> {
         title: Text(context.l10n.cropPreview),
         actions: const [
           WindowsWindowControls(),
-          SizedBox(width: 8),
         ],
       ),
       body: Padding(

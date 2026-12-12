@@ -9,14 +9,13 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'l10n/app_localizations.dart';
 import 'models/app_grouping_settings.dart';
-import 'models/app_theme_settings.dart';
 import 'models/cluster_settings.dart';
 import 'pdf_editor_page.dart';
 import 'services/android_incoming_pdf_service.dart';
+import 'services/single_instance_service.dart';
 import 'services/android_document_tree_service.dart';
 import 'services/app_settings_service.dart';
 import 'services/cache_service.dart';
-import 'services/windowing_service.dart';
 import 'settings_page.dart';
 import 'state/pdf_editor_controller.dart';
 import 'state/theme_controller.dart';
@@ -41,6 +40,7 @@ class _PdfCropAppState extends State<PdfCropApp> {
   late final PdfEditorController _controller;
   late final AppSettingsService _appSettingsService;
   late final AndroidIncomingPdfService _incomingPdfService;
+  late final SingleInstanceService _singleInstanceService;
   late final AndroidDocumentTreeService _androidDocumentTreeService;
   late final CacheService _cacheService;
   bool _draggingPdf = false;
@@ -66,17 +66,20 @@ class _PdfCropAppState extends State<PdfCropApp> {
     _controller = PdfEditorController();
     _appSettingsService = AppSettingsService();
     _incomingPdfService = AndroidIncomingPdfService();
+    _singleInstanceService = SingleInstanceService();
     _androidDocumentTreeService = AndroidDocumentTreeService();
     _cacheService = CacheService();
     _controller.addListener(_onControllerChanged);
     _loadGroupingSettings();
     _bindIncomingPdfService();
+    _bindSingleInstanceService();
   }
 
   @override
   void dispose() {
     _controller.removeListener(_onControllerChanged);
     _incomingPdfService.unbind();
+    _singleInstanceService.unbind();
     _controller.dispose();
     super.dispose();
   }
@@ -152,7 +155,6 @@ class _PdfCropAppState extends State<PdfCropApp> {
             icon: const Icon(Icons.settings_outlined),
           ),
           const WindowsWindowControls(),
-          const SizedBox(width: 8),
         ],
       ),
       body: Stack(
@@ -290,9 +292,18 @@ class _PdfCropAppState extends State<PdfCropApp> {
           ),
           const SizedBox(height: 28),
           FilledButton.icon(
-            onPressed: _pickPdfAndOpenEditor,
+            onPressed: () => _pickPdfAndOpenEditor(),
             icon: const Icon(Icons.upload_file_rounded),
             label: Text(l10n.cropPdf),
+          ),
+          const SizedBox(height: 12),
+          Tooltip(
+            message: l10n.perPageCropTooltip,
+            child: OutlinedButton.icon(
+              onPressed: () => _pickPdfAndOpenEditor(perPage: true),
+              icon: const Icon(Icons.filter_center_focus_rounded),
+              label: Text(l10n.perPageCrop),
+            ),
           ),
           if (_supportsBatchCrop) ...[
             const SizedBox(height: 12),
@@ -307,7 +318,7 @@ class _PdfCropAppState extends State<PdfCropApp> {
     );
   }
 
-  Future<void> _pickPdfAndOpenEditor() async {
+  Future<void> _pickPdfAndOpenEditor({bool perPage = false}) async {
     try {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
@@ -317,7 +328,7 @@ class _PdfCropAppState extends State<PdfCropApp> {
       if (path == null || !mounted) {
         return;
       }
-      await _openPdfAndNavigate(path);
+      await _openPdfAndNavigate(path, perPage: perPage);
     } catch (error) {
       if (!mounted) {
         return;
@@ -859,12 +870,12 @@ class _PdfCropAppState extends State<PdfCropApp> {
   }
 
   String _smartGroupingLevelLabel(SmartGroupingLevel level) {
-    final l10n = AppLocalizations.current;
+    final l10n = L10n.current;
     switch (level) {
       case SmartGroupingLevel.basic:
         return l10n.groupingLevelBasic;
       case SmartGroupingLevel.balanced:
-        return l10n.groupingModeBalanced;
+        return l10n.groupingLevelBalanced;
       case SmartGroupingLevel.strict:
         return l10n.groupingLevelStrict;
     }
@@ -892,53 +903,14 @@ class _PdfCropAppState extends State<PdfCropApp> {
     await _openPdfAndNavigate(path);
   }
 
-  Future<void> _openPdfAndNavigate(String path) async {
+  Future<void> _openPdfAndNavigate(String path, {bool perPage = false}) async {
     final passwordProvider = _buildPasswordProvider(path);
-    if (widget.themeController.settings.multiWindowMode &&
-        isFlutterWindowingAvailable) {
-      final windowController = PdfEditorController();
-      try {
-        await windowController.openFile(
-          path,
-          initialSettings: ClusterSettings(
-            smartGroupingLevel: _groupingSettings.defaultSmartGroupingLevel,
-            separateOddEven: _groupingSettings.defaultSeparateOddEven,
-          ),
-          passwordProvider: passwordProvider,
-        );
-        if (!mounted || windowController.project == null) {
-          windowController.dispose();
-          return;
-        }
-        final opened = openRegularEditorWindow(
-          context: context,
-          title: windowController.project!.fileName,
-          onClosed: () async {
-            await windowController.disposeProject();
-            windowController.dispose();
-            await _clearExportCacheSilently();
-          },
-          builder: (context) => PdfEditorPage(
-            controller: windowController,
-            disablePanelTransparency: _shouldDisableEditorPanelTransparency(),
-          ),
-        );
-        if (opened) {
-          return;
-        }
-        await windowController.disposeProject();
-        windowController.dispose();
-      } catch (_) {
-        windowController.dispose();
-        rethrow;
-      }
-    }
-
     await _controller.openFile(
       path,
       initialSettings: ClusterSettings(
         smartGroupingLevel: _groupingSettings.defaultSmartGroupingLevel,
         separateOddEven: _groupingSettings.defaultSeparateOddEven,
+        perPage: perPage,
       ),
       passwordProvider: passwordProvider,
     );
@@ -950,11 +922,39 @@ class _PdfCropAppState extends State<PdfCropApp> {
       MaterialPageRoute<void>(
         builder: (context) => PdfEditorPage(
           controller: _controller,
-          disablePanelTransparency: _shouldDisableEditorPanelTransparency(),
         ),
       ),
     );
     await _clearExportCacheSilently();
+  }
+
+  Future<void> _bindSingleInstanceService() async {
+    try {
+      await _singleInstanceService.bind(
+        onArguments: _handleForwardedArguments,
+      );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showMessage(context.l10n.externalPdfFailed(error.toString()));
+    }
+  }
+
+  /// Arguments from a second launch of the app (e.g. a PDF opened from the
+  /// file manager while the app is already running).
+  Future<void> _handleForwardedArguments(List<String> arguments) async {
+    final pdfPath = arguments.cast<String?>().firstWhere(
+          (argument) => argument != null && _isPdfPath(argument),
+          orElse: () => null,
+        );
+    if (pdfPath != null) {
+      await _handleIncomingPdfPath(pdfPath);
+      return;
+    }
+    if (mounted) {
+      _showMessage(context.l10n.notPdfInLaunchArgs(arguments.first));
+    }
   }
 
   Future<void> _handleIncomingPdfPath(String path) async {
@@ -1032,10 +1032,10 @@ class _PdfCropAppState extends State<PdfCropApp> {
     if (effectiveSettings.useOriginalFileNameForExport) {
       return fileName;
     }
-    if (fileName.toLowerCase().endsWith('.pdf')) {
-      return AppLocalizations.current.croppedFileName(fileName);
-    }
-    return AppLocalizations.current.croppedFileNameFallback(fileName);
+    final baseName = fileName.toLowerCase().endsWith('.pdf')
+        ? fileName.substring(0, fileName.length - 4)
+        : fileName;
+    return L10n.current.croppedFileName(baseName);
   }
 
   PdfPasswordProvider _buildPasswordProvider(
@@ -1162,22 +1162,6 @@ class _PdfCropAppState extends State<PdfCropApp> {
     setState(() {
       _statusMessage = null;
     });
-  }
-
-  bool _shouldDisableEditorPanelTransparency() {
-    if (!Platform.isWindows) {
-      return false;
-    }
-    final settings = widget.themeController.settings;
-    final brightness = switch (settings.themeMode) {
-      AppThemeMode.system =>
-        View.of(context).platformDispatcher.platformBrightness,
-      AppThemeMode.light => Brightness.light,
-      AppThemeMode.dark => Brightness.dark,
-    };
-    final eInkActive =
-        settings.eInkOptimized && brightness == Brightness.light;
-    return settings.windowsMicaEnabled && !eInkActive;
   }
 }
 

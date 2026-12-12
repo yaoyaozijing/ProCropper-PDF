@@ -69,7 +69,7 @@ class PdfExportService {
       await Isolate.spawn(_runExportInIsolate, request);
       final generatedPath = await completer.future;
       if (destinationUri != null) {
-        onProgress?.call(0.995, AppLocalizations.current.writingSelectedLocation);
+        onProgress?.call(0.995, L10n.current.writingSelectedLocation);
         await _writeFileToUri(destinationUri, generatedPath);
         return destinationUri;
       }
@@ -182,7 +182,7 @@ Future<void> _runExportInIsolate(Map<String, Object?> request) async {
   replyPort.send({
     'type': 'progress',
     'progress': 0.0,
-    'message': AppLocalizations.current.readingSourceFile,
+    'message': L10n.current.readingSourceFile,
   });
 
   PdfDocument? sourceDocument;
@@ -223,7 +223,7 @@ Future<void> _runExportInIsolate(Map<String, Object?> request) async {
       replyPort.send({
         'type': 'progress',
         'progress': ((index + 1) / pageCount) * 0.92,
-        'message': AppLocalizations.current.processingPage(index + 1, pageCount),
+        'message': L10n.current.processingPage(index + 1, pageCount),
       });
     }
 
@@ -234,7 +234,7 @@ Future<void> _runExportInIsolate(Map<String, Object?> request) async {
     replyPort.send({
       'type': 'progress',
       'progress': 0.96,
-      'message': AppLocalizations.current.generatingExportFile,
+      'message': L10n.current.generatingExportFile,
     });
     Uint8List bytes = await outputDocument.saveAsBytes();
     outputDocument.dispose();
@@ -242,7 +242,7 @@ Future<void> _runExportInIsolate(Map<String, Object?> request) async {
     replyPort.send({
       'type': 'progress',
       'progress': 0.99,
-      'message': AppLocalizations.current.writingToDisk,
+      'message': L10n.current.writingToDisk,
     });
     await File(outputPath).writeAsBytes(bytes, flush: true);
     bytes = Uint8List(0);

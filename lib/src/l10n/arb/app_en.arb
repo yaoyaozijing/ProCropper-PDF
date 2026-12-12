@@ -1,0 +1,656 @@
+{
+  "@@locale": "en",
+  "appName": "ProCropper PDF",
+  "settings": "Settings",
+  "themeSettings": "Theme Settings",
+  "appearanceSettings": "Appearance Settings",
+  "tips": "Tip",
+  "processing": "Processing",
+  "processingTask": "Processing task...",
+  "cropPdf": "Crop PDF",
+  "batchCrop": "Batch Crop",
+  "perPageCrop": "Precise Per-Page Crop",
+  "perPageCropTooltip": "Detects each page on its own at high resolution. Most precise; suited to documents with irregular layouts",
+  "perPageLayout": "Per Page",
+  "perPageModeLabel": "Precise Per-Page",
+  "perPageModeDescription": "Each page is its own group, detected at high resolution; the grouping options below are ignored",
+  "perPageDetecting": "Detecting crops page by page...",
+  "batchCropUnsupported": "Batch crop is not supported on this platform.",
+  "batchCropDialogTitle": "Batch Crop",
+  "batchCropDialogDescription": "Choose the input and output folders, then configure this batch crop task.",
+  "batchCropPathSection": "Folders",
+  "batchCropOptionsSection": "Options",
+  "batchCropRecursive": "Include subfolders and preserve folder structure on export",
+  "batchCropRecursiveDescription": "When enabled, subfolders are scanned recursively and cropped PDFs keep their relative paths.",
+  "useOriginalFileNameForExport": "Use Original File Name on Export",
+  "useOriginalFileNameForExportDescription": "When enabled, exports keep the original PDF file name instead of appending a cropped suffix.",
+  "selectBatchInputDirectory": "Select Input Folder",
+  "selectBatchOutputDirectory": "Select Output Folder",
+  "batchPathNotSelected": "Not selected",
+  "chooseFolder": "Choose Folder",
+  "changeFolder": "Change Folder",
+  "startBatchCrop": "Start Batch Crop",
+  "batching": "Batch Processing",
+  "batchPreparing": "Preparing batch crop task...",
+  "batchFailedToReadSourceFile": "Failed to read source file",
+  "releaseToImportPdf": "Release to import PDF",
+  "dropPdfToOpen": "Drop a PDF file here to open it directly in the editor.",
+  "pickOrDropPdf": "Pick a PDF or drag one into this area to start editing.",
+  "pickPdfOnly": "Pick a PDF to start editing.",
+  "openPdfFailedPrefix": "Failed to open PDF: ",
+  "passwordProtectedPdf": "Password-Protected PDF",
+  "pdfPassword": "Password",
+  "wrongPdfPassword": "Incorrect password. Please try again.",
+  "passwordRequiredToOpenPdf": "This PDF requires a password to open.",
+  "batchPasswordSkipped": "Password entry was cancelled, and this file was skipped.",
+  "pleaseDropPdf": "Please drop a PDF file.",
+  "close": "Close",
+  "cancel": "Cancel",
+  "apply": "Apply",
+  "save": "Save",
+  "share": "Share",
+  "export": "Export",
+  "open": "Open",
+  "reopenPdf": "Reopen PDF",
+  "openPdf": "Open PDF",
+  "revealFile": "Reveal File",
+  "exportCompleted": "Export Complete",
+  "exportFailed": "Export Failed",
+  "exportingInBackground": "Exporting in Background",
+  "exportShareOpened": "Share sheet opened.",
+  "chooseExportMethodTitle": "Export PDF",
+  "chooseExportMethodDescription": "Choose how to export. Save writes to your chosen location, while Share exports first and then opens the system share sheet.",
+  "doNotAskAgain": "Don't ask again",
+  "rememberExportChoice": "Use this export method by default from now on.",
+  "saveCroppedPdf": "Save Cropped PDF",
+  "clusterPanelOpen": "Open Groups Panel",
+  "collapseClusterPanel": "Collapse Groups Panel",
+  "expandClusterPanel": "Expand Groups Panel",
+  "collapseToolbar": "Collapse Toolbar",
+  "expandToolbar": "Expand Toolbar",
+  "toolMenu": "Tools Menu",
+  "toolSection": "Tools",
+  "cropPreview": "Crop Preview",
+  "previousPage": "Previous",
+  "nextPage": "Next",
+  "pageNumber": "Page",
+  "zoomOut": "Zoom Out",
+  "zoomIn": "Zoom In",
+  "recalculateCurrent": "Recalculate Current",
+  "recalculateAll": "Recalculate All",
+  "addCropRect": "Add Crop Box",
+  "removeCurrentRect": "Remove Current Box",
+  "splitHorizontal": "Split Horizontally",
+  "splitVertical": "Split Vertically",
+  "expandToFullPage": "Expand to Full Page",
+  "copyPreset": "Copy Preset",
+  "pastePreset": "Paste Preset",
+  "applyToAll": "Apply to All",
+  "applyToEven": "Apply to Even",
+  "applyToOdd": "Apply to Odd",
+  "noExcludedPages": "none",
+  "locatePageHint": "Enter a page number to locate its group",
+  "confirmLocate": "Confirm",
+  "locate": "Locate",
+  "collapse": "Collapse",
+  "reset": "Reset",
+  "merge": "Merge",
+  "create": "Create",
+  "regroupSettings": "Regroup Settings",
+  "separateOddEven": "Separate Odd/Even Pages",
+  "separateOddEvenDescription": "When disabled, odd and even pages can be merged into the same size-based groups.",
+  "smartGroupingLevel": "Smart Grouping Level",
+  "edgeFilterPercentage": "Edge Filter Percentages",
+  "edgeFilterDescription": "These edge percentages are ignored before grouping analysis and auto-detection.",
+  "ignoreHeaderFooter": "Ignore Header/Footer",
+  "ignoreSideMarks": "Ignore Side Marks",
+  "gentleFilter": "Gentle Filter",
+  "leftPercent": "Left %",
+  "topPercent": "Top %",
+  "rightPercent": "Right %",
+  "bottomPercent": "Bottom %",
+  "excludedPages": "Excluded Pages",
+  "pageRangeExample": "For example: 1, 3, 5-8",
+  "excludedPagesDescription": "These pages are excluded from automatic grouping and preview generation.",
+  "createGroupTitle": "Create Group",
+  "createGroupDescription": "Enter the pages to move into a new group. Those pages will be removed from other groups automatically.",
+  "createGroupAction": "Create Group",
+  "invalidPageSelection": "Please enter valid page numbers.",
+  "pageNotFoundInAnyGroup": "That page was not found in any group.",
+  "lockAspectRatio": "Lock Aspect Ratio",
+  "lockAspectRatioDescription": "Keep the selected crop box at the specified aspect ratio when dragging.",
+  "width": "Width",
+  "height": "Height",
+  "aspectRatioPositive": "Width and height must both be greater than 0.",
+  "groupingLevelBasic": "Basic",
+  "groupingLevelBalanced": "Balanced",
+  "groupingLevelStrict": "Strict",
+  "revealFileUnsupported": "Revealing the exported file is not supported on this platform.",
+  "openPdfUnsupported": "Opening exported PDFs is not supported on this platform.",
+  "outlierPage": "Outlier",
+  "darkMode": "Dark",
+  "lightMode": "Light",
+  "systemMode": "Follow System",
+  "language": "Language",
+  "simplifiedChinese": "Simplified Chinese",
+  "english": "English",
+  "japanese": "Japanese",
+  "languageSettingsDescription": "Follows the system by default, or you can force Chinese or English in the app.",
+  "appearance": "Appearance",
+  "themeColors": "Theme Colors",
+  "oledOptimization": "OLED Optimization",
+  "enableOledOptimization": "OLED Optimization",
+  "oledOnlyInDark": "Only takes effect in dark mode",
+  "oledConfigurableOnlyInDark": "Only configurable in dark mode",
+  "enableEInkOptimization": "E-Ink Optimization",
+  "eInkOnlyInLight": "Only takes effect in light mode. Disables animations and switches to a white background with pure black accents.",
+  "eInkConfigurableOnlyInLight": "Only configurable in light mode",
+  "jade": "Jade",
+  "amber": "Amber",
+  "ocean": "Ocean",
+  "coral": "Coral",
+  "ruby": "Ruby",
+  "graphite": "Graphite",
+  "documents": "Documents",
+  "defaultGroupingMode": "Default Grouping Mode",
+  "defaultGroupingModeDescription": "This smart grouping level is used by default when opening PDFs.",
+  "defaultSeparateOddEvenForNewPdf": "Separate Odd/Even by Default",
+  "defaultSeparateOddEvenForNewPdfDescription": "New PDFs and batch crop tasks separate odd and even pages by default.",
+  "allowCropOutsidePage": "Allow Crop Boxes Outside Page",
+  "allowCropOutsidePageDescription": "When enabled, crop boxes can be dragged outside the page and the view can zoom out enough to leave margins around the page.",
+  "scaleWithWindowResize": "Scale With Window Resize",
+  "scaleWithWindowResizeDescription": "When enabled, the page preview refits as the window size changes. When disabled, the current size lock behavior is kept.",
+  "defaultExportMode": "Default Export Mode",
+  "defaultExportModeDescription": "Used for Android export. Choose ask every time, save directly, or share directly.",
+  "clearCache": "Clear Cache",
+  "clearCacheDescription": "Remove export cache and leftover files from the app temporary directory.",
+  "about": "About",
+  "versionLabel": "ProCropper PDF Version",
+  "loading": "Loading...",
+  "thirdPartyLicenses": "Third Party Licences",
+  "thirdPartyLicensesDescription": "View third-party dependency licenses",
+  "groupingModeBasicDescription": "Prioritizes basic size grouping for higher speed and fewer splits.",
+  "groupingModeBalancedDescription": "Balances accuracy and group count. Recommended as the default.",
+  "groupingModeStrictDescription": "More aggressively distinguishes layout differences. Best for documents with varied page structures.",
+  "askEveryTime": "Ask Every Time",
+  "saveDirectly": "Save Directly",
+  "shareDirectly": "Share Directly",
+  "askEveryTimeDescription": "Ask whether to save or share every time you export.",
+  "saveDirectlyDescription": "Go straight to the save flow using the system document picker.",
+  "shareDirectlyDescription": "Export directly to a temporary file and open the system share sheet.",
+  "loadingPdf": "Loading PDF...",
+  "recalculatingCurrentAutoCrop": "Recalculating auto crop for the current group...",
+  "recalculatingAllAutoCrop": "Recalculating auto crop for all groups...",
+  "regrouping": "Regrouping...",
+  "cannotMergeDifferentSizes": "Cannot merge groups with different page sizes.",
+  "mergingGroups": "Merging groups...",
+  "creatingGroup": "Creating group...",
+  "preparingExport": "Preparing export...",
+  "mixed": "Mixed",
+  "even": "Even",
+  "odd": "Odd",
+  "mixedLayout": "Mixed Layout",
+  "anomalyPage": "Anomalous Page",
+  "outlierSuffix": "Outlier",
+  "manualSinglePage": "Manual Single Page",
+  "manualMixedGroup": "Manual Mixed Group",
+  "manualGroup": "Manual Group",
+  "writingSelectedLocation": "Writing to the selected location...",
+  "readingSourceFile": "Reading source file...",
+  "generatingExportFile": "Generating export file...",
+  "writingToDisk": "Writing to disk...",
+  "blankPage": "Blank Page",
+  "heavyContentPage": "Dense Content Page",
+  "titlePage": "Title Page",
+  "headerProminent": "Prominent Header",
+  "footerProminent": "Prominent Footer",
+  "bodyPage": "Body Page",
+  "perPageGroupingReason": "Precise per-page mode: this page is detected on its own ({width} x {height})",
+  "@perPageGroupingReason": {
+    "placeholders": {
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
+  "batchScanningDirectory": "Scanning folder: {path}",
+  "@batchScanningDirectory": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "batchNoPdfFound": "No PDF files were found in: {path}",
+  "@batchNoPdfFound": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "batchProcessingFile": "Processing file {current} / {total}: {fileName}",
+  "@batchProcessingFile": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      },
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "batchCompleted": "Batch crop finished. {successCount} succeeded, {failedCount} failed.",
+  "@batchCompleted": {
+    "placeholders": {
+      "successCount": {
+        "type": "int"
+      },
+      "failedCount": {
+        "type": "int"
+      }
+    }
+  },
+  "batchFailedWithDetails": "Batch crop failed: {summary}",
+  "@batchFailedWithDetails": {
+    "placeholders": {
+      "summary": {
+        "type": "String"
+      }
+    }
+  },
+  "batchPartialFailureSummary": "Batch crop finished. {successCount} succeeded, {failedCount} failed.\n{details}",
+  "@batchPartialFailureSummary": {
+    "placeholders": {
+      "successCount": {
+        "type": "int"
+      },
+      "failedCount": {
+        "type": "int"
+      },
+      "details": {
+        "type": "String"
+      }
+    }
+  },
+  "passwordRequiredForPdf": "Enter the password for \"{fileName}\".",
+  "@passwordRequiredForPdf": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "batchPasswordPromptTitle": "Enter password for \"{fileName}\"",
+  "@batchPasswordPromptTitle": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "notPdfInLaunchArgs": "The launch argument is not a PDF: {path}",
+  "@notPdfInLaunchArgs": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "externalPdfFailed": "Failed to receive external PDF: {error}",
+  "@externalPdfFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "externalPdfOpenFailed": "Failed to open external PDF: {error}",
+  "@externalPdfOpenFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "exportFailedWithError": "Export failed: {error}",
+  "@exportFailedWithError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "previewPageLabel": "Page {pageNumber}",
+  "@previewPageLabel": {
+    "placeholders": {
+      "pageNumber": {
+        "type": "int"
+      }
+    }
+  },
+  "pageCountWithCurrent": "{current} / {total}",
+  "@pageCountWithCurrent": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "totalPageCount": "{total, plural, =1{1 page} other{{total} pages}} total",
+  "@totalPageCount": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "summaryText": "{pageCount} pages, {clusterCount} groups, excluded {excludedText}, filter {filterText}",
+  "@summaryText": {
+    "placeholders": {
+      "pageCount": {
+        "type": "int"
+      },
+      "clusterCount": {
+        "type": "int"
+      },
+      "excludedText": {
+        "type": "String"
+      },
+      "filterText": {
+        "type": "String"
+      }
+    }
+  },
+  "excludedPagesLabel": "pages {ranges}",
+  "@excludedPagesLabel": {
+    "placeholders": {
+      "ranges": {
+        "type": "String"
+      }
+    }
+  },
+  "regroupFailed": "Failed to regroup: {error}",
+  "@regroupFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "mergeFailed": "Failed to merge groups: {error}",
+  "@mergeFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "totalPagesHelper": "Total pages: {pageCount}",
+  "@totalPagesHelper": {
+    "placeholders": {
+      "pageCount": {
+        "type": "int"
+      }
+    }
+  },
+  "createGroupFailed": "Failed to create group: {error}",
+  "@createGroupFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pageOutOfRange": "Page number out of range. Enter a number between 1 and {pageCount}.",
+  "@pageOutOfRange": {
+    "placeholders": {
+      "pageCount": {
+        "type": "int"
+      }
+    }
+  },
+  "locatePageFailed": "Failed to locate page: {error}",
+  "@locatePageFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "cropBoxTitle": "Crop Box #{index}",
+  "@cropBoxTitle": {
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "pixelLeft": "Left {value} px",
+  "@pixelLeft": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "pixelTop": "Top {value} px",
+  "@pixelTop": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "pixelRight": "Right {value} px",
+  "@pixelRight": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "pixelBottom": "Bottom {value} px",
+  "@pixelBottom": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "pixelSize": "Width {width} px  Height {height} px",
+  "@pixelSize": {
+    "placeholders": {
+      "width": {
+        "type": "String"
+      },
+      "height": {
+        "type": "String"
+      }
+    }
+  },
+  "aspectRatioFailed": "Failed to set aspect ratio: {error}",
+  "@aspectRatioFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "invalidPageFormat": "Invalid page format: {part}",
+  "@invalidPageFormat": {
+    "placeholders": {
+      "part": {
+        "type": "String"
+      }
+    }
+  },
+  "invalidPercentFormat": "Invalid filter percentage: {text}",
+  "@invalidPercentFormat": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "edgeFilterSummary": "L{left} T{top} R{right} B{bottom}",
+  "@edgeFilterSummary": {
+    "placeholders": {
+      "left": {
+        "type": "String"
+      },
+      "top": {
+        "type": "String"
+      },
+      "right": {
+        "type": "String"
+      },
+      "bottom": {
+        "type": "String"
+      }
+    }
+  },
+  "croppedFileName": "{baseName}_cropped.pdf",
+  "@croppedFileName": {
+    "placeholders": {
+      "baseName": {
+        "type": "String"
+      }
+    }
+  },
+  "revealFileFailed": "Failed to reveal file: {error}",
+  "@revealFileFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "openPdfFailed": "Failed to open PDF: {error}",
+  "@openPdfFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pageCountLabel": "{count, plural, =1{1 page} other{{count} pages}}",
+  "@pageCountLabel": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "clearCacheFailed": "Failed to clear cache: {error}",
+  "@clearCacheFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "clusterTitle": "{parity} · {layout} ({pageCount, plural, =1{1 page} other{{pageCount} pages}}) [{samplePages}{suffix}]",
+  "@clusterTitle": {
+    "placeholders": {
+      "parity": {
+        "type": "String"
+      },
+      "layout": {
+        "type": "String"
+      },
+      "pageCount": {
+        "type": "int"
+      },
+      "samplePages": {
+        "type": "String"
+      },
+      "suffix": {
+        "type": "String"
+      }
+    }
+  },
+  "processingPage": "Processing page {current} / {total}...",
+  "@processingPage": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "cacheCleared": "{count, plural, =0{No cache found to clear.} =1{Cleared 1 cached item.} other{Cleared {count} cached items.}}",
+  "@cacheCleared": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reasonParity": "Parity: {parity}",
+  "@reasonParity": {
+    "description": "Grouping details line: parity label.",
+    "placeholders": {
+      "parity": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonSizeBucket": "Size bucket: {width} x {height}",
+  "@reasonSizeBucket": {
+    "description": "Grouping details line: page size bucket.",
+    "placeholders": {
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
+  "reasonLayout": "Layout label: {layout}",
+  "@reasonLayout": {
+    "description": "Grouping details line: layout label.",
+    "placeholders": {
+      "layout": {
+        "type": "String"
+      }
+    }
+  },
+  "reasonPageCount": "Pages: {pageCount}",
+  "@reasonPageCount": {
+    "description": "Grouping details line: page count.",
+    "placeholders": {
+      "pageCount": {
+        "type": "int"
+      }
+    }
+  },
+  "reasonSmartSplit": "Refinement: smart layout fingerprint split",
+  "@reasonSmartSplit": {
+    "description": "Grouping details line: smart refinement applied."
+  },
+  "reasonBasicOnly": "Refinement: basic size grouping only",
+  "@reasonBasicOnly": {
+    "description": "Grouping details line: size grouping only."
+  },
+  "reasonOutlierNote": "Note: this group was automatically split out as an outlier page",
+  "@reasonOutlierNote": {
+    "description": "Grouping details line: group split out as an outlier."
+  },
+  "reasonManualSplit": "Refinement: manually created group",
+  "@reasonManualSplit": {
+    "description": "Grouping details line: manually created group."
+  }
+}

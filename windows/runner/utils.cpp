@@ -21,6 +21,38 @@ void CreateAndAttachConsole() {
   }
 }
 
+namespace {
+
+bool IsUsableStdHandle(DWORD id) {
+  HANDLE handle = ::GetStdHandle(id);
+  return handle != nullptr && handle != INVALID_HANDLE_VALUE &&
+         ::GetFileType(handle) != FILE_TYPE_UNKNOWN;
+}
+
+}  // namespace
+
+void AttachParentConsoleForCli() {
+  const bool has_stdout = IsUsableStdHandle(STD_OUTPUT_HANDLE);
+  const bool has_stderr = IsUsableStdHandle(STD_ERROR_HANDLE);
+  if (has_stdout && has_stderr) {
+    return;
+  }
+  if (!::AttachConsole(ATTACH_PARENT_PROCESS)) {
+    return;
+  }
+  FILE* unused;
+  if (!has_stdout && freopen_s(&unused, "CONOUT$", "w", stdout) == 0) {
+    ::SetStdHandle(STD_OUTPUT_HANDLE,
+                   reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stdout))));
+  }
+  if (!has_stderr && freopen_s(&unused, "CONOUT$", "w", stderr) == 0) {
+    ::SetStdHandle(STD_ERROR_HANDLE,
+                   reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stderr))));
+  }
+  std::ios::sync_with_stdio();
+  FlutterDesktopResyncOutputStreams();
+}
+
 std::vector<std::string> GetCommandLineArguments() {
   // Convert the UTF-16 command line arguments to UTF-8 for the Engine to use.
   int argc;

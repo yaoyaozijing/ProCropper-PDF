@@ -8,13 +8,14 @@ environment:
 
 dependencies:
   desktop_drop: ^0.7.1
+  ffi: ^2.1.0
   file_picker: ^11.0.2
   flutter:
     sdk: flutter
-  flutter_acrylic: ^1.1.4
   flutter_localizations:
     sdk: flutter
   hive: ^2.2.3
+  intl: ^0.20.2
   image: ^4.9.1
   package_info_plus: ^8.0.2
   path: ^1.9.1
@@ -23,7 +24,7 @@ dependencies:
   settings_ui: ^2.0.2
   share_plus: ^12.0.2
   syncfusion_flutter_pdf: ^33.2.13+1
-  window_manager: ^0.5.1
+  window_manager: ^0.7.2
 
 dev_dependencies:
   flutter_test:
@@ -58,4 +59,5 @@ flutter_launcher_icons:
     image_path: "assets/branding/app_icon/app_icon_1024.png"
 
 flutter:
+  generate: true
   uses-material-design: true

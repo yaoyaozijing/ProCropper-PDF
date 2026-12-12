@@ -39,8 +39,6 @@ class AppSettingsService {
     final accentModeIndex = raw['accentMode'] as int?;
     final oledOptimized = raw['oledOptimized'] as bool?;
     final eInkOptimized = raw['eInkOptimized'] as bool?;
-    final multiWindowMode = raw['multiWindowMode'] as bool?;
-    final windowsMicaEnabled = raw['windowsMicaEnabled'] as bool?;
 
     return AppThemeSettings(
       themeMode: themeModeIndex != null &&
@@ -60,8 +58,6 @@ class AppSettingsService {
           : AppAccentMode.system,
       oledOptimized: oledOptimized ?? false,
       eInkOptimized: eInkOptimized ?? false,
-      multiWindowMode: multiWindowMode ?? false,
-      windowsMicaEnabled: windowsMicaEnabled ?? false,
     );
   }
 
@@ -72,8 +68,6 @@ class AppSettingsService {
       'accentMode': settings.accentMode.index,
       'oledOptimized': settings.oledOptimized,
       'eInkOptimized': settings.eInkOptimized,
-      'multiWindowMode': settings.multiWindowMode,
-      'windowsMicaEnabled': settings.windowsMicaEnabled,
     });
   }
 
